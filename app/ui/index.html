@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" style="--rupa-app: var(--rupa-app-gold)">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,6 +9,9 @@
 <link rel="stylesheet" href="rupa/layout.css">
 <link rel="stylesheet" href="rupa/marks.css">
 <style>
+  /* No inline style attributes: Tauri's CSP drops them (see overlay.html). */
+  :root { --rupa-app: var(--rupa-app-gold); }
+  .rupa-mark .cut { fill: var(--rupa-mark-cut); }
   body { margin: 0; }
   main { padding: var(--rupa-s5); }
   header { display: flex; align-items: center; gap: 10px; margin-bottom: var(--rupa-s5); }
@@ -22,7 +25,7 @@
 <main>
   <header>
     <span class="rupa-wordmark">
-      <span class="rupa-mark rupa-mark-24"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 4.5h6.8l1.5 2.3H19a2 2 0 0 1 2 2V17.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.8a2 2 0 0 1 2-2h2.1z" fill="currentColor"/><circle cx="12" cy="13" r="4" style="fill:var(--rupa-mark-cut)"/><circle cx="12" cy="13" r="2.2" fill="currentColor"/></svg></span>
+      <span class="rupa-mark rupa-mark-24"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 4.5h6.8l1.5 2.3H19a2 2 0 0 1 2 2V17.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.8a2 2 0 0 1 2-2h2.1z" fill="currentColor"/><circle cx="12" cy="13" r="4" class="cut"/><circle cx="12" cy="13" r="2.2" fill="currentColor"/></svg></span>
       potret<span class="rupa-wordmark-stop">.</span>
     </span>
   </header>

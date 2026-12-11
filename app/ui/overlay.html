@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" style="--rupa-app: var(--rupa-app-gold)">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,17 @@
 <link rel="stylesheet" href="rupa/tokens.css">
 <link rel="stylesheet" href="rupa/base.css">
 <style>
+  /* No inline style attributes: Tauri's CSP adds a nonce to style-src, which disables
+     'unsafe-inline' and drops every style="..." attribute. Keep all styling in this block. */
+  :root { --rupa-app: var(--rupa-app-gold); }
+  #tools .sw[data-colour="#e5383b"] { --c: #e5383b; }
+  #tools .sw[data-colour="#f6c90e"] { --c: #f6c90e; }
+  #tools .sw[data-colour="#2f9e44"] { --c: #2f9e44; }
+  #tools .sw[data-colour="#1c7ed6"] { --c: #1c7ed6; }
+  #tools .sw[data-colour="#111111"] { --c: #111111; }
+  #tools .sz[data-size="2"] i { --d: 3px; }
+  #tools .sz[data-size="4"] i { --d: 6px; }
+  #tools .sz[data-size="8"] i { --d: 10px; }
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; cursor: crosshair; user-select: none; -webkit-user-select: none; }
   #shot { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
   /* The veil dims everything; once there is a box, the box's own shadow does the dimming instead. */
@@ -72,15 +83,15 @@
   <button class="tool" data-tool="pen" title="Pen (P)">✎</button>
   <button class="tool" data-tool="line" title="Line (L)">╱</button>
   <span class="sep"></span>
-  <button class="sw" data-colour="#e5383b" style="--c:#e5383b" title="Red (1)"></button>
-  <button class="sw" data-colour="#f6c90e" style="--c:#f6c90e" title="Yellow (2)"></button>
-  <button class="sw" data-colour="#2f9e44" style="--c:#2f9e44" title="Green (3)"></button>
-  <button class="sw" data-colour="#1c7ed6" style="--c:#1c7ed6" title="Blue (4)"></button>
-  <button class="sw" data-colour="#111111" style="--c:#111111" title="Black (5)"></button>
+  <button class="sw" data-colour="#e5383b" title="Red (1)"></button>
+  <button class="sw" data-colour="#f6c90e" title="Yellow (2)"></button>
+  <button class="sw" data-colour="#2f9e44" title="Green (3)"></button>
+  <button class="sw" data-colour="#1c7ed6" title="Blue (4)"></button>
+  <button class="sw" data-colour="#111111" title="Black (5)"></button>
   <span class="sep"></span>
-  <button class="sz" data-size="2" title="Thin ([)"><i style="--d:3px"></i></button>
-  <button class="sz" data-size="4" title="Medium"><i style="--d:6px"></i></button>
-  <button class="sz" data-size="8" title="Thick (])"><i style="--d:10px"></i></button>
+  <button class="sz" data-size="2" title="Thin ([)"><i></i></button>
+  <button class="sz" data-size="4" title="Medium"><i></i></button>
+  <button class="sz" data-size="8" title="Thick (])"><i></i></button>
   <span class="sep"></span>
   <button class="fill" data-fill title="Filled rectangle (F)">Fill</button>
 </div>

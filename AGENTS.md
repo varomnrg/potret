@@ -6,7 +6,12 @@
   `scripts/test-gambar` (needs Docker; runs a pinned gambar image with a throwaway token). The app is
   compiled and linted on the macOS CI job. `scripts/overlay-preview` renders the capture screen in
   headless Chromium (states idle, window hover, dragging, adjusted); check the four PNGs differ and
-  look right. Set `FONT_DIR` on a host without fonts.
+  look right. Set `FONT_DIR` on a host without fonts; `DARK=1` renders the dark theme. The preview
+  applies the app's real CSP.
+- **No inline `style="…"` attributes in `app/ui/*.html`.** Tauri adds a nonce to `style-src`, which
+  turns off `'unsafe-inline'`, so the webview drops them silently. Put styles in the page's
+  `<style>` block; setting `el.style` from JavaScript is fine. Load `potret://` images with
+  `crossOrigin = 'anonymous'` so the canvas is not tainted.
 - Capture screen: `app/ui/overlay.{html,js}` runs once per display; `app/src/mac.rs` holds the
   macOS-only glue (displays, window list, cursor, window level). Geometry and the Recent list are in
   `potret-core` and tested on Linux.

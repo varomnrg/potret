@@ -7,6 +7,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${OUT:-/tmp/potret-preview}"
+# The app's CSP drops style="…" attributes (on <html> too, which a <meta> CSP here cannot show).
+if grep -n 'style="' app/ui/*.html | grep -v '^\S*:[0-9]*:\s*/\*\|^\S*:[0-9]*:.*\*/' ; then
+  echo "overlay-preview: inline style attributes found above; move them into the <style> block" >&2
+  exit 1
+fi
 CHROMIUM="${CHROMIUM:-chromium}"
 mkdir -p "$OUT"
 work="$(mktemp -d)"
@@ -48,6 +53,20 @@ window.__TAURI__ = { core: { invoke: async (cmd, args) => {
 """ % repr(uri).replace("'", '"')
 open(w + '/stub.js', 'w').write(stub)
 page = open(w + '/overlay.html').read().replace('<script src="overlay.js">', '<script src="stub.js"></script>\n<script src="overlay.js">')
+# Apply the CSP the app really gets: tauri.conf.json's policy plus the style nonce Tauri adds,
+# which switches 'unsafe-inline' off for style attributes. Without this the preview hid the
+# v0.3.0 bug where colour swatches rendered blank. Scenario scripts get the nonce too.
+import json
+csp = json.load(open('app/tauri.conf.json'))['app']['security']['csp']
+csp = csp.replace("style-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' 'nonce-preview'")
+csp = csp.replace("script-src 'self' 'unsafe-inline'", "script-src 'self' 'unsafe-inline' 'nonce-preview'")
+# The preview runs from file://, which the app's 'self' does not cover; allow file: wherever 'self' is.
+csp = csp.replace("'self'", "'self' file:")
+page = page.replace('<head>', '<head>\n<meta http-equiv="Content-Security-Policy" content="%s">' % csp, 1)
+page = page.replace('<style>', '<style nonce="preview">')
+import os
+if os.environ.get('DARK'):  # render the dark theme (rupa tokens follow color-scheme)
+    page = page.replace('</head>', '<style nonce="preview">:root { color-scheme: dark; }</style>\n</head>', 1)
 # Select the left window by clicking it, then mark it up with every tool: arrow, filled black
 # rectangle over some text, blur, two steps, highlighter, text, pen, line and an outlined rectangle.
 SEL = "dn(110,100);mv(500,300);mv(860,610);up(860,610);"
@@ -80,7 +99,7 @@ for name, steps in {
   '6-blur-closeup': SEL + CLOSEUP,
 }.items():
     scen = """
-<script>
+<script nonce="preview">
 const fire = (t, x, y) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent(t, {clientX:x, clientY:y, button:0, bubbles:true}));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const key = (k) => document.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true}));

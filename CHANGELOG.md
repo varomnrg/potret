@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.1
+
+### Fixed
+
+- The capture screen's colour swatches and thickness dots were blank, and the **Upload** button
+  could look black. The app's security policy dropped inline style attributes; all styling now
+  lives in style sheets, so the gold app colour and the five swatches show.
+- The camera mark in Settings showed without its lens cut-out (same cause).
+
 ## v0.3.0
 
 Annotate before you share.
