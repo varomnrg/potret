@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.3.0
+
+Annotate before you share.
+
+- After you select an area, a tool bar appears with eight tools: **arrow** (A), **rectangle** (R),
+  **highlighter** (H), **text** (T), **numbered steps** (N), **blur** (B), **pen** (P) and **line**
+  (L). **V** selects and moves marks. A **filled** rectangle (F) is opaque: filled black is the
+  redact tool.
+- Five colours (1–5) and three thicknesses (`[` and `]`); the last colour, thickness and filled
+  choice are remembered. Hold Shift to snap lines and arrows to 45°.
+- **⌘Z** undoes and **⇧⌘Z** redoes. Click a mark to move it, Delete removes it. Marks cannot be
+  resized, and once a mark exists the selection is locked (Esc and start again to change it).
+- Enter, ⌘C and ⌥Enter send the annotated image. Marks are burned into the pixels first, so a
+  filled rectangle or a blur hides what is under it for good. Blur is a strong pixelation. With no
+  marks, the image is cropped exactly as in v0.2.0.
+- New menu item **Capture in 3 s**: a 3, 2, 1 countdown in the menu bar, then the screen freezes,
+  so you can open a menu first.
+
+### Fixed
+
+- Esc now cancels the capture screen straight away; before, it did nothing until you clicked or
+  moved into the overlay.
+- Started from a full-screen app, the capture screen now appears over that app instead of on the
+  desktop Space.
+
 ## v0.2.0
 
 The capture screen.

@@ -17,3 +17,14 @@
   `--rupa-app-gold`.
 - Dependencies and Actions are pinned exactly; the release version lives in `Cargo.toml`
   (`workspace.package.version`) and `app/tauri.conf.json` and must equal the tag.
+- Annotation (v0.3.0): `app/ui/annotate.js` is the mark model, renderer and flatten (plain script,
+  no modules); `overlay.js` drives it. `scripts/annotate-test` runs `app/ui/annotate.test.html`
+  (properties P1–P4: flatten, blur, undo, steps) in headless Chromium and exits non-zero on a
+  failure; set `FONT_DIR` on a host without fonts. No marks means the Rust `act` crop, unchanged;
+  marks go through `act_png`. `style.rs` in `potret-core` validates the saved style (P5). Keep
+  `#ink` after `#sel` in `overlay.html`, or the selection's dim shadow covers the marks.
+- Capture screen on macOS: the overlay windows are built hidden, given
+  `CanJoinAllSpaces | FullScreenAuxiliary | Stationary | IgnoresCycle` and the screen-saver level
+  (`mac::prepare_overlay`), then ordered front; only the one under the pointer becomes key. Esc is a
+  global shortcut while a session is open, routed through the pages first (`potret-escape`). Neither
+  can be tested on Linux.

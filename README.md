@@ -13,6 +13,15 @@ it). Choose what to do with it:
 | **⌥Enter** | Markdown | uploads and copies `![title](link)` |
 | **Esc** | | cancels; nothing is uploaded |
 
+Once an area is selected, a tool bar offers eight marks: arrow, rectangle, highlighter, text,
+numbered steps, blur, pen and line. Keys: `A` arrow, `R` rectangle (`F` fills it; a filled black
+rectangle is the redact), `H` highlighter, `T` text, `N` steps, `B` blur, `P` pen, `L` line, `V`
+select and move; `1`–`5` colours, `[` `]` thickness; **⌘Z** / **⇧⌘Z** undo and redo; click a mark
+to move it, **Delete** removes it. Marks are burned into the image before it is copied or
+uploaded, so a filled rectangle or blur hides what is under it for good (blur is a strong
+pixelation, so use a filled rectangle for secrets). The menu's **Capture in 3 s** freezes the
+screen after a countdown, so you can open a menu first.
+
 A magnifier shows the exact pixels while you drag or resize. The menu's **Recent** lists your last
 five uploads with thumbnails; click one to copy its link again. **Capture with macOS tool** is the
 old system selection, as a fallback.
@@ -60,7 +69,8 @@ token, then a multipart upload of the file to the session address. The upload lo
 `crates/potret-core` (plain Rust, tested on Linux against a real gambar). The menu-bar app in `app/`
 is a [Tauri](https://tauri.app) 2 shell. On ⌘⇧2 it runs macOS's `screencapture` once per display to
 freeze the screens, shows one borderless overlay window per display (`app/ui/overlay.html`), and
-crops the selection from the frozen image in Rust (exact Retina pixels). The geometry (crop,
+crops the selection from the frozen image in Rust (exact Retina pixels). With marks, the page
+draws the selection and the marks into one canvas (`app/ui/annotate.js`) and sends that PNG. The geometry (crop,
 window hit-test, Markdown text) and the Recent list are in `potret-core` and tested on Linux.
 
 ## Develop
@@ -68,7 +78,8 @@ window hit-test, Markdown text) and the Recent list are in `potret-core` and tes
 ```sh
 scripts/test-gambar        # potret-core tests against a disposable gambar container (Docker)
 cargo clippy -p potret     # the app itself builds only on macOS
-scripts/overlay-preview    # renders the capture screen in headless Chromium (4 states) to /tmp/potret-preview
+scripts/annotate-test      # annotation model and flatten tests in headless Chromium
+scripts/overlay-preview    # renders the capture screen in headless Chromium (6 states) to /tmp/potret-preview
 ```
 
 Releases are built by GitHub Actions on macOS when a `v*` tag is pushed: a universal (arm64 +
