@@ -5,6 +5,9 @@
 //! the session URL it returns. gambar's MCP endpoint is stateless and answers in plain JSON, so no
 //! MCP library is needed.
 
+pub mod geometry;
+pub mod recent;
+
 use std::fmt;
 use std::path::Path;
 use std::time::Duration;
