@@ -19,7 +19,9 @@ base="https://github.com/$repo/releases/download/$version"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-echo "Downloading potret $version…"
+# Keep ${braces} on variables next to non-ASCII text: macOS's bash 3.2 reads UTF-8 bytes as part of
+# a bare $name, which fails under set -u.
+echo "Downloading potret ${version}..."
 curl -fsSL -o "$tmp/$zip" "$base/$zip"
 curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"
 (cd "$tmp" && grep " $zip\$" SHA256SUMS | shasum -a 256 -c -) >/dev/null \
@@ -34,6 +36,6 @@ ditto "$tmp/out/potret.app" /Applications/potret.app
 xattr -dr com.apple.quarantine /Applications/potret.app 2>/dev/null || true
 
 open /Applications/potret.app
-echo "potret $version installed. Press ⌘⇧2 to capture an area."
+echo "potret ${version} installed. Press ⌘⇧2 to capture an area."
 echo "First run: paste your gambar token in Settings, then allow Screen Recording when macOS asks"
 echo "(System Settings → Privacy & Security → Screen & System Audio Recording)."
