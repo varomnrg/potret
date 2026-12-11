@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Run app/ui/annotate.test.html (the annotation model and flatten tests: properties P1-P4) in headless
+# Chromium. Prints each result and exits non-zero when any test fails, or when the page does not
+# report at all. Needs chromium; set FONT_DIR to a directory of fonts if the machine has none.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+CHROMIUM="${CHROMIUM:-chromium}"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cp app/ui/annotate.js app/ui/annotate.test.html "$work/"
+if [ -n "${FONT_DIR:-}" ]; then
+  printf '<?xml version="1.0"?><fontconfig><dir>%s</dir><cachedir>%s/cache</cachedir></fontconfig>' "$FONT_DIR" "$work" > "$work/fonts.conf"
+  export FONTCONFIG_FILE="$work/fonts.conf"
+fi
+dom="$("$CHROMIUM" --headless --no-sandbox --disable-gpu --allow-file-access-from-files \
+  --virtual-time-budget=5000 --dump-dom "file://$work/annotate.test.html" 2>/dev/null)"
+python3 - "$dom" <<'PY'
+import sys, re, html
+dom = sys.argv[1]
+m = re.search(r'<pre id="out"([^>]*)>(.*?)</pre>', dom, re.S)
+if not m:
+    print("annotate-test: the page did not render"); sys.exit(2)
+print(html.unescape(m.group(2)))
+sys.exit(0 if 'data-result="pass"' in m.group(1) else 1)
+PY

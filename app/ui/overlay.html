@@ -14,6 +14,9 @@
   #sel { position: fixed; display: none; border: 1.5px solid var(--rupa-app); box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45); box-sizing: border-box; }
   #sel.hover { border-style: dashed; background: color-mix(in oklab, var(--rupa-app) 10%, transparent); pointer-events: none; }
   #sel.live { cursor: move; }
+  #sel.locked { cursor: default; }
+  #sel.locked .h { display: none; }
+  #sel.tooling { cursor: crosshair; }
   #sel.hover .h, #sel.drawing .h { display: none; }
   .h { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; background: var(--rupa-canvas); border: 1.5px solid var(--rupa-app); border-radius: 2px; box-sizing: border-box; }
   .h[data-h="nw"] { left: 0; top: 0; cursor: nwse-resize; }
@@ -28,6 +31,18 @@
   #bar { position: fixed; display: none; gap: var(--rupa-s2); padding: var(--rupa-s2); border-radius: var(--rupa-r-pill, 999px); background: var(--rupa-surface-1); border: 1px solid var(--rupa-line-2); box-shadow: var(--rupa-shadow); cursor: default; }
   #bar kbd { font: 500 var(--rupa-text-xs)/1 var(--rupa-mono); opacity: 0.65; }
   #bar .rupa-btn-primary { background: var(--rupa-app); border-color: var(--rupa-app); color: var(--rupa-canvas); }
+  #ink { position: fixed; display: none; pointer-events: none; }
+  #tools { position: fixed; display: none; align-items: center; gap: var(--rupa-s2); padding: var(--rupa-s2); border-radius: var(--rupa-r-pill, 999px); background: var(--rupa-surface-1); border: 1px solid var(--rupa-line-2); box-shadow: var(--rupa-shadow); cursor: default; }
+  #tools .sep { width: 1px; align-self: stretch; margin: 2px 2px; background: var(--rupa-line-2); }
+  #tools button { font: 500 var(--rupa-text-sm)/1 var(--rupa-sans); }
+  #tools .tool, #tools .fill { min-width: 28px; height: 28px; padding: 0 6px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--rupa-ink); cursor: pointer; }
+  #tools .tool:hover, #tools .fill:hover { background: var(--rupa-surface-2, rgb(127 127 127 / 0.15)); }
+  #tools .on { background: color-mix(in oklab, var(--rupa-app) 25%, transparent) !important; border-color: var(--rupa-app) !important; }
+  #tools .sw { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: var(--c); cursor: pointer; box-shadow: 0 0 0 1px var(--rupa-line-2); }
+  #tools .sw.on { border-color: var(--rupa-canvas); box-shadow: 0 0 0 2px var(--rupa-app); }
+  #tools .sz { width: 26px; height: 28px; padding: 0; border-radius: 8px; border: 1px solid transparent; background: transparent; cursor: pointer; display: grid; place-items: center; }
+  #tools .sz i { display: block; border-radius: 50%; background: var(--rupa-ink); width: var(--d); height: var(--d); }
+  #note { position: fixed; display: none; margin: 0; padding: 0; border: 1.5px dashed var(--rupa-app); border-radius: 4px; outline: none; resize: none; overflow: hidden; white-space: pre; box-sizing: border-box; cursor: text; }
   #loupe { position: fixed; display: none; width: 120px; height: 140px; pointer-events: none; }
   #loupe canvas { display: block; width: 120px; height: 120px; border-radius: 50%; border: 2px solid var(--rupa-app); box-shadow: var(--rupa-shadow); background: #000; }
   #loupe span { display: block; margin: 6px auto 0; width: max-content; padding: 2px 8px; border-radius: var(--rupa-r-pill, 999px); background: var(--rupa-surface-1); color: var(--rupa-ink); font: 500 var(--rupa-text-xs)/1.4 var(--rupa-mono); }
@@ -37,18 +52,45 @@
 <body class="rupa-app">
 <img id="shot" alt="" draggable="false">
 <div id="veil"></div>
-<div id="hint">Drag an area or click a window · Enter upload · ⌘C copy · ⌥Enter Markdown · Esc cancel</div>
+<div id="hint">Drag an area or click a window, then mark it up · Enter upload · ⌘C copy · ⌥Enter Markdown · Esc cancel</div>
 <div id="sel">
   <i class="h" data-h="nw"></i><i class="h" data-h="n"></i><i class="h" data-h="ne"></i><i class="h" data-h="e"></i>
   <i class="h" data-h="se"></i><i class="h" data-h="s"></i><i class="h" data-h="sw"></i><i class="h" data-h="w"></i>
 </div>
+<!-- Above #sel, whose box-shadow dims everything outside the box and would dim the marks too. -->
+<canvas id="ink"></canvas>
+<textarea id="note" rows="1" spellcheck="false" autocomplete="off"></textarea>
 <div class="tag" id="size"></div>
+<div id="tools">
+  <button class="tool" data-tool="select" title="Select and move (V)">↖</button>
+  <button class="tool" data-tool="arrow" title="Arrow (A)">↗</button>
+  <button class="tool" data-tool="rect" title="Rectangle (R); F fills it, and a filled black one redacts">▭</button>
+  <button class="tool" data-tool="highlight" title="Highlighter (H)">▬</button>
+  <button class="tool" data-tool="text" title="Text (T)">T</button>
+  <button class="tool" data-tool="step" title="Numbered steps (N)">①</button>
+  <button class="tool" data-tool="blur" title="Blur (B)">▦</button>
+  <button class="tool" data-tool="pen" title="Pen (P)">✎</button>
+  <button class="tool" data-tool="line" title="Line (L)">╱</button>
+  <span class="sep"></span>
+  <button class="sw" data-colour="#e5383b" style="--c:#e5383b" title="Red (1)"></button>
+  <button class="sw" data-colour="#f6c90e" style="--c:#f6c90e" title="Yellow (2)"></button>
+  <button class="sw" data-colour="#2f9e44" style="--c:#2f9e44" title="Green (3)"></button>
+  <button class="sw" data-colour="#1c7ed6" style="--c:#1c7ed6" title="Blue (4)"></button>
+  <button class="sw" data-colour="#111111" style="--c:#111111" title="Black (5)"></button>
+  <span class="sep"></span>
+  <button class="sz" data-size="2" title="Thin ([)"><i style="--d:3px"></i></button>
+  <button class="sz" data-size="4" title="Medium"><i style="--d:6px"></i></button>
+  <button class="sz" data-size="8" title="Thick (])"><i style="--d:10px"></i></button>
+  <span class="sep"></span>
+  <button class="fill" data-fill title="Filled rectangle (F)">Fill</button>
+</div>
 <div id="bar">
   <button class="rupa-btn rupa-btn-sm rupa-btn-primary" data-act="upload">Upload <kbd>⏎</kbd></button>
   <button class="rupa-btn rupa-btn-sm" data-act="copy">Copy image <kbd>⌘C</kbd></button>
   <button class="rupa-btn rupa-btn-sm" data-act="markdown">Markdown <kbd>⌥⏎</kbd></button>
 </div>
 <div id="loupe"><canvas id="lens" width="120" height="120"></canvas><span id="xy"></span></div>
+<script src="annotate.js"></script>
 <script src="overlay.js"></script>
 </body>
 </html>

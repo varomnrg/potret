@@ -1,0 +1,166 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>potret annotate tests</title>
+<pre id="out">running</pre>
+<script src="annotate.js"></script>
+<script>
+// Model and flatten tests for annotate.js (P1-P4 of LAB-98). scripts/annotate-test loads this page
+// in headless Chromium and reads #out: its data-result is "pass" or "fail".
+const A = window.Annotate;
+const results = [];
+const test = (name, fn) => {
+  try { fn(); results.push([name, null]); } catch (e) { results.push([name, String(e && e.message || e)]); }
+};
+const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(what + ': ' + JSON.stringify(a).slice(0, 200) + ' != ' + JSON.stringify(b).slice(0, 200)); };
+const ok = (c, what) => { if (!c) throw new Error(what); };
+
+// A seeded generator, so a failure repeats.
+const rng = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+const mark = (kind, x, y, extra = {}) => ({ kind, points: [{ x, y }, { x: x + 20, y: y + 10 }], colour: '#e5383b', size: 4, filled: false, text: '', ...extra });
+
+function sourceImage(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { x.fillStyle = `rgb(${(i * 7) % 256},${(j * 13) % 256},${(i * j) % 256})`; x.fillRect(i, j, 1, 1); }
+  return c;
+}
+function textImage(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+  x.fillStyle = '#000'; x.font = 'bold 22px monospace'; x.textBaseline = 'top';
+  for (let r = 0; r < Math.floor(h / 26); r++) x.fillText('The quick brown fox 0123456789', 4, 4 + r * 26);
+  return c;
+}
+const pixels = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+
+// P1: with no marks, the flattened selection is exactly the cropped pixels.
+test('P1 flatten without marks equals the plain crop', () => {
+  for (const k of [1, 2, 1.5]) {
+    const src = sourceImage(300, 200);
+    const box = { x: 10.3, y: 7.7, w: 61.2, h: 40.5 };
+    const px = A.pixelRect(box, k, 300, 200);
+    ok(px, 'rect');
+    const out = document.createElement('canvas');
+    ok(A.render(out, src, box, k, []), 'render');
+    const ref = document.createElement('canvas'); ref.width = px.w; ref.height = px.h;
+    ref.getContext('2d').drawImage(src, px.x, px.y, px.w, px.h, 0, 0, px.w, px.h);
+    eq([out.width, out.height], [px.w, px.h], 'size at k=' + k);
+    const a = pixels(out), b = pixels(ref);
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) throw new Error('pixel byte ' + i + ' differs at k=' + k);
+  }
+});
+test('P1 pixelRect matches potret-core pixel_rect', () => {
+  // The same cases as geometry.rs: round(value * scale) at each edge, clamped to the image.
+  eq(A.pixelRect({ x: 10.4, y: 20.6, w: 30.5, h: 40.2 }, 2, 1000, 1000), { x: 21, y: 41, w: 61, h: 80 }, 'rounded');
+  eq(A.pixelRect({ x: -10, y: -10, w: 5000, h: 5000 }, 2, 100, 80), { x: 0, y: 0, w: 100, h: 80 }, 'clamped');
+  eq(A.pixelRect({ x: 5, y: 5, w: 0, h: 10 }, 2, 100, 100), null, 'empty');
+});
+test('P1 an opaque filled rectangle is exactly the fill colour', () => {
+  for (const k of [1, 2]) {
+    const src = textImage(300, 200);
+    const box = { x: 0, y: 0, w: 150, h: 100 };
+    const m = { ...mark('rect', 10.3, 12.6), points: [{ x: 10.3, y: 12.6 }, { x: 80.4, y: 50.2 }], filled: true, colour: '#111111' };
+    const out = document.createElement('canvas');
+    const env = A.render(out, src, box, k, [{ ...m, id: 1 }]);
+    ok(env, 'render');
+    const x0 = Math.floor(10.3 * k), x1 = Math.ceil(80.4 * k), y0 = Math.floor(12.6 * k), y1 = Math.ceil(50.2 * k);
+    const d = pixels(out);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = (y * out.width + x) * 4;
+      if (d[i] !== 0x11 || d[i + 1] !== 0x11 || d[i + 2] !== 0x11 || d[i + 3] !== 255) throw new Error(`pixel ${x},${y} at k=${k} is not the fill`);
+    }
+  }
+});
+
+// P2: blur makes every block one colour, and leaves everything outside alone.
+test('P2 blur leaves one colour per block and the outside untouched', () => {
+  for (const k of [1, 2]) {
+    const src = textImage(400, 260);
+    const box = { x: 0, y: 0, w: 400 / k, h: 260 / k };
+    const bx = 24, by = 24, bw = 144, bh = 96;      // points; whole multiples of 12
+    const m = { kind: 'blur', points: [{ x: bx, y: by }, { x: bx + bw, y: by + bh }], colour: '#000', size: 4, filled: false, text: '', id: 1 };
+    const out = document.createElement('canvas');
+    ok(A.render(out, src, box, k, [m]), 'render');
+    const before = pixels(src), after = pixels(out), W = out.width;
+    const B = Math.round(A.BLOCK * k);
+    const X0 = bx * k, Y0 = by * k, X1 = (bx + bw) * k, Y1 = (by + bh) * k;
+    let blocks = 0, changed = 0;
+    for (let y = 0; y < out.height; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4, inside = x >= X0 && x < X1 && y >= Y0 && y < Y1;
+      if (!inside) { for (let c = 0; c < 4; c++) if (after[i + c] !== before[i + c]) throw new Error(`outside pixel ${x},${y} changed at k=${k}`); }
+      else if (after[i] !== before[i]) changed++;
+    }
+    ok(changed > 100, 'the blur changed the pixels inside');
+    for (let by0 = Y0; by0 < Y1; by0 += B) for (let bx0 = X0; bx0 < X1; bx0 += B) {
+      const i0 = (by0 * W + bx0) * 4; blocks++;
+      for (let y = by0; y < Math.min(by0 + B, Y1); y++) for (let x = bx0; x < Math.min(bx0 + B, X1); x++) {
+        const i = (y * W + x) * 4;
+        for (let c = 0; c < 4; c++) if (after[i + c] !== after[i0 + c]) throw new Error(`block at ${bx0},${by0} (k=${k}) is not one colour`);
+      }
+    }
+    ok(blocks >= 40, 'checked blocks: ' + blocks);
+  }
+});
+
+// P3: undo everything and redo everything.
+test('P3 undo all gives an empty list; redo all restores the same list', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const r = rng(seed), model = A.createModel(), history = [JSON.stringify(model.marks)];
+    const kinds = A.KINDS.filter((k) => k !== 'blur' || true);
+    for (let n = 0, ops = 5 + Math.floor(r() * 25); n < ops; n++) {
+      const t = r(), marks = model.marks;
+      let did = false;
+      if (t < 0.55 || !marks.length) { const k = kinds[Math.floor(r() * kinds.length)]; model.add(mark(k, r() * 200, r() * 100, { text: 'x' })); did = true; }
+      else if (t < 0.8) did = model.move(marks[Math.floor(r() * marks.length)].id, Math.round(r() * 40 - 20), Math.round(r() * 40 - 20));
+      else did = model.remove(marks[Math.floor(r() * marks.length)].id);
+      if (did) history.push(JSON.stringify(model.marks));
+    }
+    const final = JSON.stringify(model.marks);
+    let steps = 0;
+    while (model.undo()) { steps++; eq(JSON.stringify(model.marks), history[history.length - 1 - steps], 'undo step ' + steps + ' seed ' + seed); }
+    eq(model.marks, [], 'empty after undo, seed ' + seed);
+    eq(steps, history.length - 1, 'undo count');
+    while (model.redo()) { /* all the way */ }
+    eq(JSON.stringify(model.marks), final, 'redo restores, seed ' + seed);
+    ok(!model.canRedo && model.canUndo === (history.length > 1), 'flags');
+  }
+});
+test('P3 a new edit after undo drops the redo stack', () => {
+  const m = A.createModel(); m.add(mark('line', 0, 0)); m.add(mark('line', 5, 5)); m.undo();
+  ok(m.canRedo, 'can redo'); m.add(mark('arrow', 1, 1)); ok(!m.canRedo, 'redo gone'); eq(m.marks.length, 2, 'two marks');
+});
+
+// P4: numbered steps.
+test('P4 steps run 1..n and a deleted number is given out again', () => {
+  const m = A.createModel(), s = () => A.createModel;
+  const ids = [1, 2, 3, 4, 5].map((i) => m.add(mark('step', i * 10, 5)).id);
+  eq(m.marks.map((x) => x.n), [1, 2, 3, 4, 5], 'placement order');
+  m.remove(ids[2]);                                   // delete step 3
+  const added = m.add(mark('step', 99, 9));
+  eq(added.n, 3, 'the new step gets 3 again');
+  eq(m.marks.filter((x) => x.kind === 'step').map((x) => x.n).sort(), [1, 2, 3, 4, 5], 'no gaps, no repeats');
+  m.undo(); m.undo();                                  // undo the add, then the delete
+  eq(m.marks.map((x) => x.n), [1, 2, 3, 4, 5], 'undo restores 3');
+  m.undo();                                            // undo step 5
+  eq(m.add(mark('step', 1, 1)).n, 5, 'undone number is free');
+});
+
+// Extras: the geometry helpers the capture screen relies on.
+test('snap45, snapHorizontal, hit testing, move clamp', () => {
+  const p = A.snap45({ x: 0, y: 0 }, { x: 100, y: 12 });
+  ok(Math.abs(p.y) < 1e-9 && Math.abs(p.x - Math.hypot(100, 12)) < 1e-9, 'snaps to 0 degrees');
+  eq(A.snapHorizontal({ x: 0, y: 0 }, { x: 100, y: 10 }).y, 0, 'within 8 degrees');
+  eq(A.snapHorizontal({ x: 0, y: 0 }, { x: 100, y: 30 }).y, 30, 'beyond 8 degrees');
+  const m = A.createModel(); const r = m.add({ ...mark('rect', 10, 10), filled: true });
+  ok(A.hitTop(m.marks, { x: 15, y: 12 }) === m.marks[0] && !A.hitTop(m.marks, { x: 100, y: 100 }), 'hit');
+  m.move(r.id, 1000, 1000, { w: 100, h: 50 });
+  const bb = A.bbox(m.marks[0]); ok(bb.x + bb.w <= 100 && bb.y + bb.h <= 50, 'kept inside the selection');
+});
+
+const failed = results.filter((r) => r[1]);
+const out = document.getElementById('out');
+out.setAttribute('data-result', failed.length ? 'fail' : 'pass');
+out.textContent = results.map(([n, e]) => (e ? 'FAIL ' : 'ok   ') + n + (e ? '\n     ' + e : '')).join('\n') + `\n${results.length - failed.length}/${results.length} passed`;
+</script>
