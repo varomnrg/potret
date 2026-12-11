@@ -68,6 +68,6 @@ fi
 for f in "$work"/[1-4]-*.html; do
   n="$(basename "$f" .html)"
   "$CHROMIUM" --headless --no-sandbox --disable-gpu --hide-scrollbars --allow-file-access-from-files \
-    --window-size=1440,900 --timeout=3000 --screenshot="$OUT/$n.png" "file://$f" >/dev/null 2>&1
+    --window-size=1440,900 --virtual-time-budget=5000 --screenshot="$OUT/$n.png" "file://$f" >/dev/null 2>&1
   echo "$OUT/$n.png"
 done
