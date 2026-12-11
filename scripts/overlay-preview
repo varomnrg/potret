@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Render app/ui/overlay.html in headless Chromium with a synthetic screenshot and a stub Tauri
+# bridge, and save four screenshots (idle, window hover, dragging with loupe, adjusted box with
+# action bar) to $OUT (default /tmp/potret-preview). Needs chromium and python3; set FONT_DIR to a
+# directory of fonts if the machine has none.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT="${OUT:-/tmp/potret-preview}"
+CHROMIUM="${CHROMIUM:-chromium}"
+mkdir -p "$OUT"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cp -r app/ui/rupa app/ui/overlay.html app/ui/overlay.js "$work/"
+
+# A fake desktop: wallpaper gradient, two windows with text-like lines (SVG, 1440 x 900).
+cat > "$work/shot.svg" <<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b5b8c"/><stop offset="1" stop-color="#b7678a"/></linearGradient></defs>
+  <rect width="1440" height="900" fill="url(#g)"/>
+  <rect width="1440" height="28" fill="#1c1c1e" opacity=".85"/>
+  <rect x="120" y="110" width="720" height="480" rx="10" fill="#f6f3ec"/>
+  <rect x="120" y="110" width="720" height="34" rx="10" fill="#dcd7cc"/>
+  <g fill="#8a857b"><rect x="150" y="180" width="420" height="10"/><rect x="150" y="210" width="560" height="10"/><rect x="150" y="240" width="500" height="10"/><rect x="150" y="270" width="380" height="10"/><rect x="150" y="300" width="540" height="10"/></g>
+  <rect x="150" y="360" width="300" height="160" fill="#e6b84a"/>
+  <rect x="640" y="330" width="640" height="440" rx="10" fill="#1f2125"/>
+  <rect x="640" y="330" width="640" height="34" rx="10" fill="#34373d"/>
+  <g fill="#7fd1a0"><rect x="670" y="400" width="300" height="9"/><rect x="670" y="425" width="420" height="9"/><rect x="670" y="450" width="260" height="9"/><rect x="670" y="475" width="380" height="9"/></g>
+</svg>
+SVG
+python3 - "$work" <<'PY'
+import sys, base64
+w = sys.argv[1]
+svg = open(w + '/shot.svg', 'rb').read()
+uri = 'data:image/svg+xml;base64,' + base64.b64encode(svg).decode()
+stub = """
+window.__TAURI__ = { core: { invoke: async (cmd, args) => {
+  (window.__calls = window.__calls || []).push([cmd, args]);
+  if (cmd === 'overlay_info') return { number: 1, shot: %s, w: 1440, h: 900, cursor: null };
+  if (cmd === 'window_at') {
+    const wins = [{x:640,y:330,w:640,h:440},{x:120,y:110,w:720,h:480}];
+    return wins.find(r => args.x >= r.x && args.x < r.x + r.w && args.y >= r.y && args.y < r.y + r.h) || null;
+  }
+  return null;
+}}, event: { emit() {}, listen() {} } };
+""" % repr(uri).replace("'", '"')
+open(w + '/stub.js', 'w').write(stub)
+page = open(w + '/overlay.html').read().replace('<script src="overlay.js">', '<script src="stub.js"></script>\n<script src="overlay.js">')
+# A scenario script drives the page by dispatching real mouse events, then waits.
+for name, steps in {
+  '1-idle': '',
+  '2-window-hover': "mv(300,200);",
+  '3-dragging-loupe': "dn(900,200);mv(1010,260);mv(1180,340);",
+  '4-adjusted-bar': "dn(900,200);mv(1180,340);up(1180,340);dn(1180,340);mv(1230,380);up(1230,380);",
+}.items():
+    scen = """
+<script>
+const fire = (t, x, y) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent(t, {clientX:x, clientY:y, button:0, bubbles:true}));
+const mv = (x, y) => fire('mousemove', x, y), dn = (x, y) => fire('mousedown', x, y), up = (x, y) => fire('mouseup', x, y);
+setTimeout(() => { %s document.title = 'ready'; }, 300);
+</script>""" % steps
+    open(w + '/%s.html' % name, 'w').write(page.replace('</body>', scen + '</body>'))
+PY
+# Headless Chromium on a bare server may find no system font at all; give it one when asked.
+if [ -n "${FONT_DIR:-}" ]; then
+  printf '<?xml version="1.0"?><fontconfig><dir>%s</dir><cachedir>%s/cache</cachedir></fontconfig>' "$FONT_DIR" "$work" > "$work/fonts.conf"
+  export FONTCONFIG_FILE="$work/fonts.conf"
+fi
+for f in "$work"/[1-4]-*.html; do
+  n="$(basename "$f" .html)"
+  "$CHROMIUM" --headless --no-sandbox --disable-gpu --hide-scrollbars --allow-file-access-from-files \
+    --window-size=1440,900 --timeout=3000 --screenshot="$OUT/$n.png" "file://$f" >/dev/null 2>&1
+  echo "$OUT/$n.png"
+done

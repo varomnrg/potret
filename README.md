@@ -2,9 +2,20 @@
 
 Screenshot an area on your Mac and get a [gambar](https://github.com/varomnrg/gambar) link.
 
-Press **⌘⇧2** (or click the camera in the menu bar → **Capture area**), select an area, and a few
-seconds later the image's public link is on your clipboard. Press **Esc** while selecting to cancel;
-nothing is uploaded.
+Press **⌘⇧2** (or click the camera in the menu bar → **Capture area**). Every screen freezes and
+dims. Drag an area, or click a window to select it, then adjust the box with its handles (or move
+it). Choose what to do with it:
+
+| Key | Button | Does |
+|---|---|---|
+| **Enter** | Upload | uploads and copies the link |
+| **⌘C** | Copy image | copies the image only; nothing is uploaded |
+| **⌥Enter** | Markdown | uploads and copies `![title](link)` |
+| **Esc** | | cancels; nothing is uploaded |
+
+A magnifier shows the exact pixels while you drag or resize. The menu's **Recent** lists your last
+five uploads with thumbnails; click one to copy its link again. **Capture with macOS tool** is the
+old system selection, as a fallback.
 
 *potret* is Indonesian for "portrait" or "to take a picture".
 
@@ -47,13 +58,17 @@ gambar's Connect page.
 potret uses gambar's existing agent interface: one MCP `create_upload_session` call with the
 token, then a multipart upload of the file to the session address. The upload logic lives in
 `crates/potret-core` (plain Rust, tested on Linux against a real gambar). The menu-bar app in `app/`
-is a [Tauri](https://tauri.app) 2 shell that runs macOS's own `screencapture -i`.
+is a [Tauri](https://tauri.app) 2 shell. On ⌘⇧2 it runs macOS's `screencapture` once per display to
+freeze the screens, shows one borderless overlay window per display (`app/ui/overlay.html`), and
+crops the selection from the frozen image in Rust (exact Retina pixels). The geometry (crop,
+window hit-test, Markdown text) and the Recent list are in `potret-core` and tested on Linux.
 
 ## Develop
 
 ```sh
 scripts/test-gambar        # potret-core tests against a disposable gambar container (Docker)
 cargo clippy -p potret     # the app itself builds only on macOS
+scripts/overlay-preview    # renders the capture screen in headless Chromium (4 states) to /tmp/potret-preview
 ```
 
 Releases are built by GitHub Actions on macOS when a `v*` tag is pushed: a universal (arm64 +
