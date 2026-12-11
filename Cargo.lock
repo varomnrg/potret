@@ -3087,7 +3087,7 @@ dependencies = [
 
 [[package]]
 name = "potret"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "core-foundation",
  "core-graphics",
@@ -3105,7 +3105,7 @@ dependencies = [
 
 [[package]]
 name = "potret-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "png",
  "serde",

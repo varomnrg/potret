@@ -7,6 +7,7 @@
 
 pub mod geometry;
 pub mod recent;
+pub mod style;
 
 use std::fmt;
 use std::path::Path;
