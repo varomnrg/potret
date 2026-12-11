@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Run potret-core's tests against a disposable local gambar (a pinned container image).
+# The token is random per run and never leaves this machine.
+set -euo pipefail
+
+IMAGE="${GAMBAR_IMAGE:-ghcr.io/varomnrg/gambar:0.1.3@sha256:44331bb8b6f2a86a14ded8481032a489dab7978598403022857eb44688ed0b2f}"
+PORT="${GAMBAR_TEST_PORT:-18181}"
+ENGINE="${CONTAINER_ENGINE:-docker}"
+NAME="potret-test-gambar-$$"
+
+token="$(head -c 32 /dev/urandom | base64 | tr -d '/+=' | head -c 43)"
+"$ENGINE" run -d --rm --name "$NAME" -p "127.0.0.1:$PORT:8081" \
+  -e GAMBAR_OPERATOR_TOKEN="$token" -e GAMBAR_PUBLIC_ADDR=:8081 \
+  -e GAMBAR_PUBLIC_BASE_URL="http://127.0.0.1:$PORT" -e GAMBAR_OCR= \
+  "$IMAGE" >/dev/null
+trap '"$ENGINE" rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
+
+for _ in $(seq 1 60); do
+  curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && break
+  sleep 1
+done
+
+POTRET_TEST_SERVER="http://127.0.0.1:$PORT" POTRET_TEST_TOKEN="$token" \
+  cargo test -p potret-core -- --include-ignored "$@"

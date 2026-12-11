@@ -1,0 +1,64 @@
+/* rupa layouts: the app frame (sidebar, top bar, page), the centred card page, the phone layout,
+   and reading surfaces (smooth canvas, no paper grain). */
+
+body.rupa-app {
+  margin: 0; min-height: 100vh;
+  background-color: var(--rupa-canvas); background-image: var(--rupa-grain);
+  color: var(--rupa-ink); font: 400 var(--rupa-text)/1.55 var(--rupa-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Reading surfaces paint the plain canvas over the grain. */
+[data-rupa-surface="reading"] { background-color: var(--rupa-canvas); background-image: none; }
+
+.rupa-shell { display: grid; grid-template-columns: var(--rupa-side-w) minmax(0, 1fr); min-height: 100vh; }
+
+.rupa-side { display: flex; flex-direction: column; gap: var(--rupa-s1); padding: var(--rupa-s4) var(--rupa-s3); border-right: 1px solid var(--rupa-line); }
+.rupa-side-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px var(--rupa-s4); }
+.rupa-side-section { margin: 18px 10px 6px; font-size: var(--rupa-text-sm); font-weight: 500; color: var(--rupa-ink-3); }
+.rupa-side-foot { margin-top: auto; padding: 10px; display: flex; align-items: center; gap: 10px; font-size: var(--rupa-text-sm); color: var(--rupa-ink-3); }
+
+.rupa-nav {
+  display: flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: var(--rupa-r-pill);
+  color: var(--rupa-ink-2); font-weight: 500; text-decoration: none;
+}
+.rupa-nav:hover { background: var(--rupa-surface-2); text-decoration: none; }
+.rupa-nav[aria-current="page"] { background: var(--rupa-surface-2); color: var(--rupa-ink); font-weight: 600; }
+.rupa-nav[aria-current="page"] .rupa-icon { color: var(--rupa-accent); }
+
+.rupa-main { min-width: 0; }
+.rupa-bar { display: flex; align-items: center; gap: var(--rupa-s3); height: var(--rupa-bar-h); padding: 0 var(--rupa-s5); border-bottom: 1px solid var(--rupa-line); }
+.rupa-bar-search {
+  flex: 1 1 auto; min-width: 0; max-width: 420px; display: flex; align-items: center; gap: var(--rupa-s2); height: var(--rupa-control-h);
+  padding: 0 var(--rupa-s3); border: 1px solid var(--rupa-line); border-radius: var(--rupa-r-pill);
+  background: var(--rupa-surface-1); color: var(--rupa-ink-3);
+}
+.rupa-bar-search > input { flex: 1; width: 100%; min-width: 0; border: 0; background: transparent; color: var(--rupa-ink); font: inherit; }
+.rupa-bar-search > input:focus { outline: none; }
+.rupa-bar-spacer { flex: 1; }
+.rupa-menu-button { display: none; }
+
+/* Centred in the space beside the sidebar. -wide is for media grids (images, galleries). */
+.rupa-page { max-width: 1180px; margin: 0 auto; padding: var(--rupa-s6) var(--rupa-s5) var(--rupa-s7); }
+.rupa-page-wide { max-width: 1600px; }
+.rupa-head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--rupa-s4); margin-bottom: var(--rupa-s5); }
+.rupa-head h1 { font-size: 40px; line-height: 1.05; }
+.rupa-head p { margin-top: 6px; color: var(--rupa-ink-3); }
+.rupa-section-head { display: flex; align-items: center; gap: var(--rupa-s3); margin: var(--rupa-s5) 0 var(--rupa-s3); }
+.rupa-section-head h2 { font-size: 17px; }
+
+/* Centred card: login, password and error pages. */
+.rupa-centre { display: grid; place-items: center; min-height: 100vh; padding: var(--rupa-s5); }
+.rupa-centre > .rupa-card { width: 100%; max-width: 400px; box-shadow: var(--rupa-shadow); }
+
+/* Phone: the sidebar becomes a menu opened by .rupa-menu-button (toggle data-open on .rupa-side). */
+@media (max-width: 860px) {
+  .rupa-shell { grid-template-columns: minmax(0, 1fr); }
+  .rupa-side { display: none; position: fixed; inset: 0 30% 0 0; z-index: 40; background: var(--rupa-canvas); box-shadow: var(--rupa-shadow); }
+  .rupa-side[data-open="true"] { display: flex; }
+  .rupa-menu-button { display: inline-flex; }
+  .rupa-bar { gap: var(--rupa-s2); padding: 0 var(--rupa-s4); }
+  .rupa-page { padding: var(--rupa-s5) var(--rupa-s4) var(--rupa-s6); }
+  .rupa-head h1 { font-size: 30px; }
+  .rupa-stats { grid-template-columns: repeat(2, 1fr); }
+}

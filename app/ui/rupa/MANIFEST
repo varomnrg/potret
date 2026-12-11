@@ -1,0 +1,8 @@
+# Vendored from rupa v0.1.2 (github.com/varomnrg/rupa); hashes equal rupa's dist/MANIFEST.
+8df3f88e7751c92205f1f03cfa7f6856fa9658261fcaa4cdd9de41ccb7ec4fe4  ./tokens.css
+8644db3c06a8b164925dce5906e59fd6c26d3910df353b21ab88c0f60dd1cb02  ./base.css
+46dda3f3b0e9968402bd8ecb8df6195bd5c319498b4d6640baad5763a35e51f7  ./layout.css
+a5cb53d0d29f9bf7dbef0c45fb6c15f60df48493c1d97b97366167231cdeb78a  ./marks.css
+3626eba547294501c8a4d662c7d9ea3b49734409a4c5a1ccf12fa86429b1687e  ./fonts/Geist-Variable.woff2
+5d93ee62680bbec1abc5405c2658311f9396f6f9a821ef8551ec463887e600d4  ./fonts/GeistMono-Variable.woff2
+930853ee1daa68554d9e35c8a9175affb74f699fad9a5da6ee5ebe76379d9137  ./licenses/geist-LICENSE

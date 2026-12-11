@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "packageRules": [
+    {
+      "description": "Nothing merges itself; every update waits for review.",
+      "matchPackageNames": ["*"],
+      "automerge": false
+    }
+  ]
+}

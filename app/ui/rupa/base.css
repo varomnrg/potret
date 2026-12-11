@@ -1,0 +1,166 @@
+/* rupa components. Every value comes from tokens.css. Class names are prefixed rupa-. */
+
+.rupa-app, .rupa-app * { box-sizing: border-box; }
+.rupa-app [hidden] { display: none !important; }
+.rupa-app :focus-visible { outline: 2px solid var(--rupa-focus); outline-offset: 2px; }
+/* Plain links only; :where() keeps this weaker than any component class (a.rupa-btn, a.rupa-nav, tabs). */
+.rupa-app :where(a:not([class])) { color: var(--rupa-accent); text-decoration: none; }
+.rupa-app :where(a:not([class])):hover { text-decoration: underline; }
+.rupa-app h1, .rupa-app h2, .rupa-app h3 { margin: 0; font-weight: var(--rupa-head-weight); letter-spacing: var(--rupa-head-track); color: var(--rupa-ink); }
+.rupa-app p { margin: 0; }
+.rupa-muted { color: var(--rupa-ink-3); }
+.rupa-mono { font-family: var(--rupa-mono); font-size: 0.9em; }
+
+/* Buttons. Primary is the ink pill (one per screen); accent is vermilion. */
+.rupa-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--rupa-s2);
+  height: var(--rupa-control-h); padding: 0 var(--rupa-s4); border-radius: var(--rupa-r-pill);
+  border: 1px solid var(--rupa-line-2); background: var(--rupa-canvas); color: var(--rupa-ink);
+  font: 500 calc(var(--rupa-text) - 1px)/1 var(--rupa-sans); white-space: nowrap; cursor: pointer;
+  text-decoration: none; transition: background var(--rupa-fast), filter var(--rupa-fast);
+}
+.rupa-btn:hover { background: var(--rupa-surface-1); text-decoration: none; }
+.rupa-btn:disabled, .rupa-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.rupa-btn-primary { background: var(--rupa-ink); border-color: var(--rupa-ink); color: var(--rupa-canvas); }
+.rupa-btn-primary:hover { background: var(--rupa-ink); filter: brightness(1.15); }
+.rupa-btn-accent { background: var(--rupa-accent); border-color: var(--rupa-accent); color: var(--rupa-on-accent); }
+.rupa-btn-accent:hover { background: var(--rupa-accent); filter: brightness(1.07); }
+.rupa-btn-ghost { border-color: transparent; background: transparent; color: var(--rupa-ink-2); }
+.rupa-btn-ghost:hover { background: var(--rupa-surface-2); }
+.rupa-btn-danger { color: var(--rupa-danger); }
+.rupa-btn-sm { height: var(--rupa-control-sm); padding: 0 var(--rupa-s3); font-size: var(--rupa-text-sm); }
+
+/* Fields */
+.rupa-field { display: grid; gap: 6px; margin-bottom: var(--rupa-s4); }
+.rupa-field > label { font-size: var(--rupa-text-sm); font-weight: 500; color: var(--rupa-ink-3); }
+.rupa-field > .rupa-hint { font-size: var(--rupa-text-xs); color: var(--rupa-ink-3); }
+.rupa-input, .rupa-select, .rupa-textarea {
+  width: 100%; height: var(--rupa-control-h); padding: 0 var(--rupa-s3);
+  border: 1px solid var(--rupa-line-2); border-radius: var(--rupa-r); background: var(--rupa-canvas);
+  color: var(--rupa-ink); font: inherit; font-size: calc(var(--rupa-text) - 1px);
+}
+.rupa-textarea { height: auto; min-height: 96px; padding: var(--rupa-s2) var(--rupa-s3); resize: vertical; }
+.rupa-input:focus, .rupa-select:focus, .rupa-textarea:focus { outline: none; border-color: var(--rupa-accent); box-shadow: 0 0 0 3px var(--rupa-focus); }
+.rupa-check { width: 18px; height: 18px; accent-color: var(--rupa-accent); }
+.rupa-switch {
+  position: relative; flex: none; width: 36px; height: 20px; border: 0; border-radius: var(--rupa-r-pill);
+  background: var(--rupa-line-2); cursor: pointer; transition: background var(--rupa-fast);
+}
+.rupa-switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); transition: transform var(--rupa-fast);
+}
+.rupa-switch[aria-checked="true"] { background: var(--rupa-accent); }
+.rupa-switch[aria-checked="true"]::after { transform: translateX(16px); }
+
+/* Badges and counts */
+.rupa-badge {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 var(--rupa-s2);
+  border-radius: var(--rupa-r-pill); background: var(--rupa-surface-2); color: var(--rupa-ink-2);
+  font-size: var(--rupa-text-xs); font-weight: 600; white-space: nowrap;
+}
+.rupa-badge-success { background: var(--rupa-block-2); color: var(--rupa-block-2-ink); }
+.rupa-badge-warning { background: var(--rupa-block-3); color: var(--rupa-block-3-ink); }
+.rupa-badge-accent { background: var(--rupa-block-1); color: var(--rupa-block-1-ink); }
+.rupa-badge-1 { background: var(--rupa-block-1); color: var(--rupa-block-1-ink); }
+.rupa-badge-2 { background: var(--rupa-block-2); color: var(--rupa-block-2-ink); }
+.rupa-badge-3 { background: var(--rupa-block-3); color: var(--rupa-block-3-ink); }
+.rupa-badge-4 { background: var(--rupa-block-4); color: var(--rupa-block-4-ink); }
+.rupa-count { margin-left: auto; font-size: var(--rupa-text-xs); color: var(--rupa-ink-3); font-variant-numeric: tabular-nums; }
+
+/* Tabs and segmented control */
+.rupa-tabs { display: flex; gap: var(--rupa-s1); border-bottom: 1px solid var(--rupa-line); }
+.rupa-tabs > a, .rupa-tabs > button {
+  padding: var(--rupa-s2) var(--rupa-s3); border: 0; border-bottom: 2px solid transparent; background: none;
+  color: var(--rupa-ink-3); font: 500 var(--rupa-text-sm) var(--rupa-sans); cursor: pointer; text-decoration: none;
+}
+.rupa-tabs > [aria-current="page"], .rupa-tabs > [aria-selected="true"] { color: var(--rupa-ink); border-bottom-color: var(--rupa-accent); }
+.rupa-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--rupa-r-pill); background: var(--rupa-surface-2); }
+.rupa-seg > button {
+  height: calc(var(--rupa-control-h) - 8px); padding: 0 var(--rupa-s3); border: 0; border-radius: var(--rupa-r-pill);
+  background: transparent; color: var(--rupa-ink-3); font: 500 var(--rupa-text-sm) var(--rupa-sans); cursor: pointer;
+}
+.rupa-seg > button[aria-pressed="true"] { background: var(--rupa-canvas); color: var(--rupa-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+
+/* Tooltip: <span class="rupa-tooltip" data-tip="Text">…</span> */
+.rupa-tooltip { position: relative; }
+.rupa-tooltip:hover::after, .rupa-tooltip:focus-visible::after {
+  content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%);
+  padding: 4px 8px; border-radius: var(--rupa-r-sm); background: var(--rupa-ink); color: var(--rupa-canvas);
+  font-size: var(--rupa-text-xs); white-space: nowrap; pointer-events: none; z-index: 10;
+}
+
+/* Copy row: a value and its copy button; data-copied="true" shows the done state. */
+.rupa-copy { display: flex; align-items: center; gap: var(--rupa-s2); }
+.rupa-copy > code {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 7px 10px; border: 1px solid var(--rupa-line); border-radius: var(--rupa-r); background: var(--rupa-surface-1);
+  color: var(--rupa-ink-2); font: var(--rupa-text-xs) var(--rupa-mono);
+}
+.rupa-copy > button[data-copied="true"] { color: var(--rupa-success); border-color: var(--rupa-success); }
+
+/* Tables and lists */
+.rupa-table-wrap { border: 1px solid var(--rupa-line); border-radius: var(--rupa-r-lg); overflow: hidden; }
+.rupa-table { width: 100%; border-collapse: collapse; font-size: calc(var(--rupa-text) - 1px); }
+.rupa-table th { padding: var(--rupa-s2) var(--rupa-s3); border-bottom: 1px solid var(--rupa-line); text-align: left; font-size: var(--rupa-text-sm); font-weight: 500; color: var(--rupa-ink-3); }
+.rupa-table td { padding: 10px var(--rupa-s3); border-bottom: 1px solid var(--rupa-line); vertical-align: middle; }
+.rupa-table tr:last-child td { border-bottom: 0; }
+.rupa-table tbody tr:hover td { background: var(--rupa-surface-1); }
+.rupa-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--rupa-line); border-radius: var(--rupa-r-lg); overflow: hidden; }
+.rupa-list > li { display: flex; align-items: center; gap: var(--rupa-s3); padding: 10px var(--rupa-s4); border-bottom: 1px solid var(--rupa-line); }
+.rupa-list > li:last-child { border-bottom: 0; }
+
+/* Empty state */
+.rupa-empty { display: grid; justify-items: center; gap: var(--rupa-s2); padding: var(--rupa-s7) var(--rupa-s4); border: 1px dashed var(--rupa-line-2); border-radius: var(--rupa-r-lg); text-align: center; color: var(--rupa-ink-3); }
+.rupa-empty > strong { color: var(--rupa-ink); font-size: calc(var(--rupa-text) + 2px); font-weight: var(--rupa-head-weight); }
+
+/* Toast */
+.rupa-toast {
+  position: fixed; right: var(--rupa-s5); bottom: var(--rupa-s5); z-index: 50; display: flex; align-items: center; gap: 10px;
+  padding: 10px 18px; border-radius: var(--rupa-r-pill); background: var(--rupa-ink); color: var(--rupa-canvas);
+  box-shadow: var(--rupa-shadow); font-size: var(--rupa-text);
+}
+
+/* Dialog: styles the native <dialog>. */
+.rupa-dialog {
+  max-width: 420px; padding: var(--rupa-s5); border: 1px solid var(--rupa-line); border-radius: var(--rupa-r-xl);
+  background: var(--rupa-canvas); color: var(--rupa-ink); box-shadow: var(--rupa-shadow);
+}
+.rupa-dialog::backdrop { background: light-dark(rgb(250 248 243 / 0.7), rgb(0 0 0 / 0.7)); }
+.rupa-dialog h3 { font-size: 18px; margin-bottom: 6px; }
+.rupa-dialog > footer { display: flex; justify-content: flex-end; gap: var(--rupa-s2); margin-top: var(--rupa-s5); }
+
+/* Stats: four soft colour blocks. */
+.rupa-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: var(--rupa-s5); }
+.rupa-stat { padding: 18px 20px; border-radius: 18px; background: var(--rupa-surface-1); color: var(--rupa-ink); }
+.rupa-stat > span { display: block; font-size: var(--rupa-text-sm); opacity: 0.8; }
+.rupa-stat > strong { display: block; margin-top: 4px; font-size: 36px; font-weight: var(--rupa-head-weight); letter-spacing: -0.04em; line-height: 1.1; }
+.rupa-stat-1 { background: var(--rupa-block-1); color: var(--rupa-block-1-ink); }
+.rupa-stat-2 { background: var(--rupa-block-2); color: var(--rupa-block-2-ink); }
+.rupa-stat-3 { background: var(--rupa-block-3); color: var(--rupa-block-3-ink); }
+.rupa-stat-4 { background: var(--rupa-block-4); color: var(--rupa-block-4-ink); }
+
+/* Card */
+.rupa-card { padding: var(--rupa-s5); border: 1px solid var(--rupa-line); border-radius: var(--rupa-r-xl); background: var(--rupa-canvas); }
+.rupa-card > h2 { font-size: 17px; margin-bottom: var(--rupa-s4); }
+
+/* Document (rendered Markdown) */
+.rupa-doc { max-width: 680px; color: var(--rupa-ink-2); line-height: 1.7; }
+.rupa-doc h1 { font-size: 44px; line-height: 1.08; letter-spacing: -0.035em; margin: 0 0 var(--rupa-s3); }
+.rupa-doc h2 { font-size: 21px; margin: var(--rupa-s6) 0 var(--rupa-s2); }
+.rupa-doc h3 { font-size: 17px; margin: var(--rupa-s5) 0 var(--rupa-s2); }
+.rupa-doc p, .rupa-doc ul, .rupa-doc ol { margin: 0 0 var(--rupa-s4); }
+.rupa-doc ul, .rupa-doc ol { padding-left: 1.2em; }
+.rupa-doc blockquote { margin: var(--rupa-s5) 0; padding: 20px 24px; border-radius: 18px; background: var(--rupa-block-1); color: var(--rupa-block-1-ink); font-size: 17px; font-weight: 500; }
+.rupa-doc code { padding: 1px 5px; border-radius: 4px; background: var(--rupa-surface-1); font: 0.88em var(--rupa-mono); }
+.rupa-doc pre, .rupa-code { overflow: auto; padding: var(--rupa-s4); border: 1px solid var(--rupa-line); border-radius: var(--rupa-r); background: var(--rupa-surface-1); color: var(--rupa-ink-2); font: 13px/1.6 var(--rupa-mono); }
+.rupa-doc pre code { padding: 0; background: none; }
+.rupa-doc table { width: 100%; border-collapse: collapse; margin: 0 0 var(--rupa-s4); font-size: calc(var(--rupa-text) - 1px); }
+.rupa-doc th, .rupa-doc td { padding: var(--rupa-s2) var(--rupa-s3); border-bottom: 1px solid var(--rupa-line); text-align: left; }
+.rupa-doc figure { margin: var(--rupa-s5) 0; }
+.rupa-doc figure img { display: block; max-width: 100%; border-radius: var(--rupa-r-lg); }
+.rupa-doc figcaption { margin-top: var(--rupa-s2); font-size: var(--rupa-text-sm); color: var(--rupa-ink-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rupa-app * { transition: none !important; animation: none !important; }
+}

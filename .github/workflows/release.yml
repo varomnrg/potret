@@ -1,0 +1,53 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: test
+    runs-on: macos-15
+    permissions:
+      contents: write
+    env:
+      TAURI_CLI_VERSION: "2.13.0"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - name: Tauri CLI (pinned, locked)
+        run: cargo install tauri-cli --version "=${TAURI_CLI_VERSION}" --locked
+      - name: Version matches the tag
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          got="$(jq -r .version app/tauri.conf.json)"
+          test "$want" = "$got" || { echo "tag $want but tauri.conf.json says $got"; exit 1; }
+      - name: Build the universal app (ad-hoc signed)
+        working-directory: app
+        run: cargo tauri build --target universal-apple-darwin --bundles app
+      - name: Check architectures and signature
+        run: |
+          app=target/universal-apple-darwin/release/bundle/macos/potret.app
+          lipo -archs "$app/Contents/MacOS/potret" | tee /dev/stderr | grep -q 'x86_64 arm64'
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -q 'Signature=adhoc'
+      - name: Package
+        run: |
+          cd target/universal-apple-darwin/release/bundle/macos
+          zip_name="potret-${GITHUB_REF_NAME}-macos-universal.zip"
+          ditto -c -k --keepParent potret.app "$GITHUB_WORKSPACE/$zip_name"
+          cd "$GITHUB_WORKSPACE"
+          shasum -a 256 "$zip_name" > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$(awk -v v="## ${GITHUB_REF_NAME}" '$0 ~ "^## " {p = ($0 ~ "^" v)} p' CHANGELOG.md)"
+          gh release create "$GITHUB_REF_NAME" --title "potret $GITHUB_REF_NAME" --notes "$notes" \
+            "potret-${GITHUB_REF_NAME}-macos-universal.zip" SHA256SUMS install.sh

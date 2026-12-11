@@ -1,0 +1,13 @@
+[package]
+name = "potret-core"
+description = "Upload a screenshot to gambar and get its link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+ureq = { version = "=3.6.0", default-features = false, features = ["native-tls-no-default", "json"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"

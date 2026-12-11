@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en" style="--rupa-app: var(--rupa-app-gold)">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>potret settings</title>
+<link rel="stylesheet" href="rupa/tokens.css">
+<link rel="stylesheet" href="rupa/base.css">
+<link rel="stylesheet" href="rupa/layout.css">
+<link rel="stylesheet" href="rupa/marks.css">
+<style>
+  body { margin: 0; }
+  main { padding: var(--rupa-s5); }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: var(--rupa-s5); }
+  .actions { display: flex; gap: var(--rupa-s2); }
+  #status { min-height: 1.5em; margin-top: var(--rupa-s4); font-size: var(--rupa-text-sm); color: var(--rupa-ink-3); }
+  #status[data-kind="ok"] { color: var(--rupa-success); }
+  #status[data-kind="error"] { color: var(--rupa-danger); }
+</style>
+</head>
+<body class="rupa-app">
+<main>
+  <header>
+    <span class="rupa-wordmark">
+      <span class="rupa-mark rupa-mark-24"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 4.5h6.8l1.5 2.3H19a2 2 0 0 1 2 2V17.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.8a2 2 0 0 1 2-2h2.1z" fill="currentColor"/><circle cx="12" cy="13" r="4" style="fill:var(--rupa-mark-cut)"/><circle cx="12" cy="13" r="2.2" fill="currentColor"/></svg></span>
+      potret<span class="rupa-wordmark-stop">.</span>
+    </span>
+  </header>
+
+  <form id="form">
+    <div class="rupa-field">
+      <label for="token">gambar token</label>
+      <input class="rupa-input rupa-mono" id="token" type="password" autocomplete="off" spellcheck="false">
+      <span class="rupa-hint" id="token-hint">Make a token named "potret" on gambar's Connect page and paste it here. It is kept in your Keychain.</span>
+    </div>
+    <div class="rupa-field">
+      <label for="server">gambar server</label>
+      <input class="rupa-input rupa-mono" id="server" type="url" spellcheck="false">
+    </div>
+    <div class="actions">
+      <button class="rupa-btn rupa-btn-primary" type="submit">Save</button>
+      <button class="rupa-btn" type="button" id="test">Test connection</button>
+    </div>
+    <p id="status" role="status"></p>
+    <p class="rupa-hint">Press <span class="rupa-mono" id="shortcut">⌘⇧2</span> anywhere, select an area, and the link is copied. Links are public.</p>
+  </form>
+</main>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const $ = (id) => document.getElementById(id);
+  const say = (text, kind) => { $("status").textContent = text; $("status").dataset.kind = kind || ""; };
+
+  invoke("get_settings").then((s) => {
+    $("server").value = s.server;
+    $("shortcut").textContent = s.shortcut;
+    if (s.has_token) {
+      $("token").placeholder = "saved in Keychain (paste to replace)";
+    }
+  });
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await invoke("save_settings", { server: $("server").value, token: $("token").value || null });
+      $("token").value = "";
+      $("token").placeholder = "saved in Keychain (paste to replace)";
+      say("Saved.", "ok");
+    } catch (err) { say(String(err), "error"); }
+  });
+
+  $("test").addEventListener("click", async () => {
+    say("Checking…");
+    try {
+      say(await invoke("test_connection", { server: $("server").value, token: $("token").value || null }), "ok");
+    } catch (err) { say(String(err), "error"); }
+  });
+</script>
+</body>
+</html>

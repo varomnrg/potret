@@ -1,0 +1,17 @@
+/* rupa logo system. A mark is the app's own solid pictogram (24 × 24 grid, shapes in currentColor,
+   inner details as cut-outs in var(--rupa-mark-cut)), with no tile and no titik, drawn in the app's
+   colour. An app sets --rupa-app (for example var(--rupa-app-green)) on <html> or on the mark. */
+
+.rupa-mark { display: inline-block; flex: none; width: 24px; height: 24px; color: var(--rupa-app, var(--rupa-accent)); --rupa-mark-cut: var(--rupa-canvas); }
+.rupa-mark > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.rupa-mark-16 { width: 16px; height: 16px; }
+.rupa-mark-20 { width: 20px; height: 20px; }
+.rupa-mark-24 { width: 24px; height: 24px; }
+.rupa-mark-32 { width: 32px; height: 32px; }
+.rupa-mark-48 { width: 48px; height: 48px; }
+.rupa-mark-64 { width: 64px; height: 64px; }
+
+/* Wordmark: the mark, the name in Geist 650, and a full stop in the app colour. */
+.rupa-wordmark { display: inline-flex; align-items: center; color: var(--rupa-ink); font: var(--rupa-head-weight) 18px/1 var(--rupa-sans); letter-spacing: var(--rupa-head-track); text-decoration: none; }
+.rupa-wordmark > .rupa-mark { margin-right: 10px; }
+.rupa-wordmark-stop { color: var(--rupa-app, var(--rupa-accent)); }
