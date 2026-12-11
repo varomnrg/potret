@@ -11,6 +11,10 @@
   const A = window.Annotate;
 
   const info = await invoke('overlay_info');
+  // The frozen shot comes from potret://, another origin than the page. Load it with CORS (the
+  // protocol sends Access-Control-Allow-Origin) so drawing it does not taint the canvas; a tainted
+  // canvas would make toBlob (annotated upload) and getImageData (blur) throw.
+  shot.crossOrigin = 'anonymous';
   shot.src = info.shot;
   try { await shot.decode(); } catch (_) { /* drawn later */ }
   const W = info.w, H = info.h;
@@ -271,9 +275,14 @@
     // Marks: burn them into the selection's pixels here; only this flattened image leaves the page.
     const off = document.createElement('canvas');
     if (!A.render(off, shot, box, KSCALE(), model.marks)) { asking = false; return; }
-    const blob = await new Promise((done) => off.toBlob(done, 'image/png'));
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    await invoke('act_png', bytes, { headers: { display: String(info.number), action } });
+    try {
+      const blob = await new Promise((done, fail) => off.toBlob((b) => (b ? done(b) : fail(new Error('empty image'))), 'image/png'));
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      await invoke('act_png', bytes, { headers: { display: String(info.number), action } });
+    } catch (err) {
+      asking = false;
+      console.error('potret: could not send the annotated image', err);
+    }
   }
 
   bar.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) act(b.dataset.act); });
