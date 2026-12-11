@@ -3087,9 +3087,12 @@ dependencies = [
 
 [[package]]
 name = "potret"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "core-foundation",
+ "core-graphics",
  "keyring",
+ "objc2-app-kit",
  "potret-core",
  "serde",
  "serde_json",
@@ -3102,7 +3105,7 @@ dependencies = [
 
 [[package]]
 name = "potret-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "png",
  "serde",

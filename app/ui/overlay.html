@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" style="--rupa-app: var(--rupa-app-gold)">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>potret capture</title>
+<link rel="stylesheet" href="rupa/tokens.css">
+<link rel="stylesheet" href="rupa/base.css">
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+  #shot { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+  /* The veil dims everything; once there is a box, the box's own shadow does the dimming instead. */
+  #veil { position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); pointer-events: none; }
+  #sel { position: fixed; display: none; border: 1.5px solid var(--rupa-app); box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45); box-sizing: border-box; }
+  #sel.hover { border-style: dashed; background: color-mix(in oklab, var(--rupa-app) 10%, transparent); pointer-events: none; }
+  #sel.live { cursor: move; }
+  #sel.hover .h, #sel.drawing .h { display: none; }
+  .h { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; background: var(--rupa-canvas); border: 1.5px solid var(--rupa-app); border-radius: 2px; box-sizing: border-box; }
+  .h[data-h="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+  .h[data-h="n"] { left: 50%; top: 0; cursor: ns-resize; }
+  .h[data-h="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+  .h[data-h="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+  .h[data-h="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+  .h[data-h="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+  .h[data-h="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+  .h[data-h="w"] { left: 0; top: 50%; cursor: ew-resize; }
+  .tag { position: fixed; display: none; padding: 3px 8px; border-radius: var(--rupa-r-pill, 999px); background: var(--rupa-surface-1); color: var(--rupa-ink); border: 1px solid var(--rupa-line-2); font: 500 var(--rupa-text-xs)/1.4 var(--rupa-mono); pointer-events: none; white-space: nowrap; }
+  #bar { position: fixed; display: none; gap: var(--rupa-s2); padding: var(--rupa-s2); border-radius: var(--rupa-r-pill, 999px); background: var(--rupa-surface-1); border: 1px solid var(--rupa-line-2); box-shadow: var(--rupa-shadow); cursor: default; }
+  #bar kbd { font: 500 var(--rupa-text-xs)/1 var(--rupa-mono); opacity: 0.65; }
+  #bar .rupa-btn-primary { background: var(--rupa-app); border-color: var(--rupa-app); color: var(--rupa-canvas); }
+  #loupe { position: fixed; display: none; width: 120px; height: 140px; pointer-events: none; }
+  #loupe canvas { display: block; width: 120px; height: 120px; border-radius: 50%; border: 2px solid var(--rupa-app); box-shadow: var(--rupa-shadow); background: #000; }
+  #loupe span { display: block; margin: 6px auto 0; width: max-content; padding: 2px 8px; border-radius: var(--rupa-r-pill, 999px); background: var(--rupa-surface-1); color: var(--rupa-ink); font: 500 var(--rupa-text-xs)/1.4 var(--rupa-mono); }
+  #hint { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: var(--rupa-r-pill, 999px); background: var(--rupa-surface-1); color: var(--rupa-ink-2); border: 1px solid var(--rupa-line-2); font: 500 var(--rupa-text-sm)/1.4 var(--rupa-sans); pointer-events: none; }
+</style>
+</head>
+<body class="rupa-app">
+<img id="shot" alt="" draggable="false">
+<div id="veil"></div>
+<div id="hint">Drag an area or click a window · Enter upload · ⌘C copy · ⌥Enter Markdown · Esc cancel</div>
+<div id="sel">
+  <i class="h" data-h="nw"></i><i class="h" data-h="n"></i><i class="h" data-h="ne"></i><i class="h" data-h="e"></i>
+  <i class="h" data-h="se"></i><i class="h" data-h="s"></i><i class="h" data-h="sw"></i><i class="h" data-h="w"></i>
+</div>
+<div class="tag" id="size"></div>
+<div id="bar">
+  <button class="rupa-btn rupa-btn-sm rupa-btn-primary" data-act="upload">Upload <kbd>⏎</kbd></button>
+  <button class="rupa-btn rupa-btn-sm" data-act="copy">Copy image <kbd>⌘C</kbd></button>
+  <button class="rupa-btn rupa-btn-sm" data-act="markdown">Markdown <kbd>⌥⏎</kbd></button>
+</div>
+<div id="loupe"><canvas id="lens" width="120" height="120"></canvas><span id="xy"></span></div>
+<script src="overlay.js"></script>
+</body>
+</html>

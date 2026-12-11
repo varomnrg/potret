@@ -1,17 +1,23 @@
-// potret: a menu-bar app. ⌘⇧2 (or "Capture area") runs macOS's own area selection, uploads the
-// shot to gambar, copies the link and shows a notification. If the upload fails the shot is kept
-// in ~/Pictures/potret and "Retry last upload" sends it again.
+// potret: a menu-bar app. ⌘⇧2 (or "Capture area") freezes every screen under a dim overlay; the
+// user drags an area or clicks a window, adjusts it, and uploads it to gambar (link or Markdown on
+// the clipboard) or copies the image only. "Capture with macOS tool" is the old `screencapture -i`
+// path. If an upload fails the shot is kept in ~/Pictures/potret and "Retry last upload" sends it
+// again. "Recent" lists the last five uploads.
+
+mod mac;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use potret_core::geometry::{self, Rect, Window};
+use potret_core::recent::{Entry, Recent};
 use potret_core::{Client, Error as UploadError, DEFAULT_SERVER};
 use serde::{Deserialize, Serialize};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{IconMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::ShortcutState;
 use tauri_plugin_notification::NotificationExt;
@@ -27,6 +33,33 @@ struct State {
     /// A shot whose upload failed, kept for "Retry last upload".
     failed: Mutex<Option<PathBuf>>,
     retry_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    recent_menu: Mutex<Option<Submenu<tauri::Wry>>>,
+    /// The frozen screens while the capture overlay is open.
+    session: Mutex<Option<Arc<Session>>>,
+}
+
+/// One frozen display.
+struct Frozen {
+    /// Display number as `screencapture -D` counts them, from 1.
+    number: usize,
+    /// In global points.
+    rect: Rect,
+    /// Pixels per point.
+    scale: f64,
+    png: Vec<u8>,
+}
+
+/// Everything the overlay windows need until an action or Esc closes them.
+struct Session {
+    displays: Vec<Frozen>,
+    /// On-screen windows at freeze time, front to back, in global points.
+    windows: Vec<Window>,
+}
+
+impl Session {
+    fn display(&self, number: usize) -> Option<&Frozen> {
+        self.displays.iter().find(|d| d.number == number)
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -106,7 +139,7 @@ fn set_failed(app: &AppHandle, shot: Option<PathBuf>) {
 }
 
 /// Upload `shot`; on success copy the link and delete the file, otherwise keep it for retry.
-fn upload(app: &AppHandle, shot: PathBuf, title: &str) {
+fn upload(app: &AppHandle, shot: PathBuf, title: &str, as_markdown: bool) {
     let Some(tok) = token() else {
         keep(app, &shot);
         notify(
@@ -118,12 +151,27 @@ fn upload(app: &AppHandle, shot: PathBuf, title: &str) {
         return;
     };
     let client = Client::new(&server(app), &tok);
+    let png = std::fs::read(&shot).ok();
     match client.upload(&shot, title) {
         Ok(link) => {
-            let _ = app.clipboard().write_text(link.url.clone());
+            let (text, what) = if as_markdown {
+                (geometry::markdown(title, &link.url), "Markdown copied")
+            } else {
+                (link.url.clone(), "Link copied")
+            };
+            let _ = app.clipboard().write_text(text);
             let _ = std::fs::remove_file(&shot);
             set_failed(app, None);
-            notify(app, "Link copied", &link.url);
+            remember(
+                app,
+                Entry {
+                    code: link.code.clone(),
+                    url: link.url.clone(),
+                    title: title.to_string(),
+                },
+                png.as_deref(),
+            );
+            notify(app, what, &link.url);
         }
         Err(e) => {
             let kept = keep(app, &shot);
@@ -168,7 +216,7 @@ fn run_once(app: &AppHandle, job: impl FnOnce(&AppHandle) + Send + 'static) {
     });
 }
 
-fn capture_and_upload(app: &AppHandle) {
+fn capture_native(app: &AppHandle) {
     run_once(app, |app| {
         let (human, file) = stamp();
         let shot = std::env::temp_dir().join(format!("potret-{file}.png"));
@@ -176,7 +224,7 @@ fn capture_and_upload(app: &AppHandle) {
             let _ = std::fs::remove_file(&shot);
             return; // cancelled: nothing is uploaded
         }
-        upload(app, shot, &format!("Screenshot {human}"));
+        upload(app, shot, &format!("Screenshot {human}"), false);
     });
 }
 
@@ -186,8 +234,387 @@ fn retry(app: &AppHandle) {
     };
     run_once(app, move |app| {
         let (human, _) = stamp();
-        upload(app, shot, &format!("Screenshot {human}"));
+        upload(app, shot, &format!("Screenshot {human}"), false);
     });
+}
+
+// ---- Recent uploads ----
+
+fn data_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok()
+}
+
+fn recent_path(app: &AppHandle) -> Option<PathBuf> {
+    data_dir(app).map(|d| d.join("recent.json"))
+}
+
+/// A thumbnail file name from an upload code, safe whatever the server sends.
+fn thumb_path(app: &AppHandle, code: &str) -> Option<PathBuf> {
+    let safe: String = code
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    (!safe.is_empty())
+        .then(|| data_dir(app).map(|d| d.join("thumbs").join(format!("{safe}.png"))))?
+}
+
+/// Add an upload to the Recent list (public link only) with a 64 px thumbnail of `png`.
+fn remember(app: &AppHandle, entry: Entry, png: Option<&[u8]>) {
+    let Some(path) = recent_path(app) else { return };
+    if let (Some(png), Some(thumb)) = (png, thumb_path(app, &entry.code)) {
+        if let Some(bytes) = geometry::decode_png(png)
+            .ok()
+            .and_then(|i| i.thumbnail(64).to_png().ok())
+        {
+            if let Some(dir) = thumb.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(thumb, bytes);
+        }
+    }
+    let mut recent = Recent::load(&path);
+    for gone in recent.push(entry) {
+        if let Some(t) = thumb_path(app, &gone.code) {
+            let _ = std::fs::remove_file(t);
+        }
+    }
+    let _ = recent.save(&path);
+    refresh_recent(app);
+}
+
+/// Rebuild the Recent submenu from `recent.json`.
+fn refresh_recent(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(sub) = handle.state::<State>().recent_menu.lock().unwrap().clone() else {
+            return;
+        };
+        for item in sub.items().unwrap_or_default() {
+            let _ = sub.remove(&item);
+        }
+        let recent = recent_path(&handle)
+            .map(|p| Recent::load(&p))
+            .unwrap_or_default();
+        if recent.entries().is_empty() {
+            if let Ok(none) = MenuItem::with_id(
+                &handle,
+                "recent-none",
+                "No uploads yet",
+                false,
+                None::<&str>,
+            ) {
+                let _ = sub.append(&none);
+            }
+        }
+        for e in recent.entries() {
+            let icon = thumb_path(&handle, &e.code)
+                .and_then(|p| std::fs::read(p).ok())
+                .and_then(|b| tauri::image::Image::from_bytes(&b).ok());
+            if let Ok(item) = IconMenuItem::with_id(
+                &handle,
+                format!("recent:{}", e.code),
+                &e.title,
+                true,
+                icon,
+                None::<&str>,
+            ) {
+                let _ = sub.append(&item);
+            }
+        }
+    });
+}
+
+/// A Recent entry was clicked: copy its link.
+fn copy_recent(app: &AppHandle, code: &str) {
+    let found = recent_path(app)
+        .map(|p| Recent::load(&p))
+        .and_then(|r| r.find(code).cloned());
+    if let Some(e) = found {
+        let _ = app.clipboard().write_text(e.url.clone());
+        notify(app, "Link copied", &e.url);
+    }
+}
+
+// ---- Capture screen ----
+
+/// Freeze every display with one `screencapture -x -D n` each, in parallel.
+fn freeze() -> Result<Session, String> {
+    let windows = mac::windows();
+    let displays = mac::displays();
+    if displays.is_empty() {
+        return Err("no display found".into());
+    }
+    let (_, file) = stamp();
+    let jobs: Vec<_> = displays
+        .into_iter()
+        .map(|d| {
+            let path = std::env::temp_dir().join(format!("potret-freeze-{file}-{}.png", d.number));
+            std::thread::spawn(move || {
+                let ok = Command::new("/usr/sbin/screencapture")
+                    .args(["-x", "-t", "png", "-D", &d.number.to_string()])
+                    .arg(&path)
+                    .status()
+                    .is_ok_and(|s| s.success());
+                let png = ok.then(|| std::fs::read(&path).ok()).flatten();
+                let _ = std::fs::remove_file(&path);
+                // The PNG's width (IHDR, bytes 16..20) over the display's width in points.
+                let scale = png
+                    .as_ref()
+                    .filter(|p| p.len() > 24 && d.rect.w > 0.0)
+                    .map(|p| {
+                        f64::from(u32::from_be_bytes([p[16], p[17], p[18], p[19]])) / d.rect.w
+                    });
+                png.zip(scale).map(|(png, scale)| Frozen {
+                    number: d.number,
+                    rect: d.rect,
+                    scale,
+                    png,
+                })
+            })
+        })
+        .collect();
+    let frozen: Vec<Frozen> = jobs
+        .into_iter()
+        .filter_map(|j| j.join().ok().flatten())
+        .collect();
+    if frozen.is_empty() {
+        return Err("macOS would not capture the screen; check Screen Recording permission".into());
+    }
+    Ok(Session {
+        displays: frozen,
+        windows,
+    })
+}
+
+/// Close the overlays, drop the frozen screens and allow the next capture.
+fn end_session(app: &AppHandle) -> Option<Arc<Session>> {
+    let session = app.state::<State>().session.lock().unwrap().take();
+    for (label, w) in app.webview_windows() {
+        if label.starts_with("overlay-") {
+            let _ = w.destroy();
+        }
+    }
+    app.state::<State>().busy.store(false, Ordering::SeqCst);
+    session
+}
+
+fn start_overlay(app: &AppHandle) {
+    if app.state::<State>().busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || match freeze() {
+        Ok(session) => {
+            *app.state::<State>().session.lock().unwrap() = Some(Arc::new(session));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Err(e) = open_overlays(&handle) {
+                    notify(&handle, "Capture failed", &e.to_string());
+                    end_session(&handle);
+                }
+            });
+        }
+        Err(why) => {
+            notify(&app, "Capture failed", &why);
+            app.state::<State>().busy.store(false, Ordering::SeqCst);
+        }
+    });
+}
+
+/// One borderless window per frozen display, covering it exactly. Main thread only.
+fn open_overlays(app: &AppHandle) -> tauri::Result<()> {
+    let session = app.state::<State>().session.lock().unwrap().clone();
+    let Some(session) = session else {
+        return Ok(());
+    };
+    let cursor = mac::cursor();
+    let mut focus = None;
+    for d in &session.displays {
+        let r = d.rect;
+        let label = format!("overlay-{}", d.number);
+        let w = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("overlay.html".into()))
+            .title("potret capture")
+            .decorations(false)
+            .resizable(false)
+            .shadow(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .visible_on_all_workspaces(true)
+            .position(r.x, r.y)
+            .inner_size(r.w, r.h)
+            .focused(false)
+            .build()?;
+        // Pin the frame again now that the window knows its screen, then lift it above the menu bar.
+        let _ = w.set_position(LogicalPosition::new(r.x, r.y));
+        let _ = w.set_size(LogicalSize::new(r.w, r.h));
+        mac::raise_above_menu_bar(&w);
+        if cursor.is_some_and(|(x, y)| r.contains(x, y)) || focus.is_none() {
+            focus = Some(w);
+        }
+    }
+    if let Some(w) = focus {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    Ok(())
+}
+
+/// Serve `potret://shot/<n>`: display n's frozen PNG, from memory.
+fn serve_shot(
+    app: &AppHandle,
+    request: tauri::http::Request<Vec<u8>>,
+    responder: tauri::UriSchemeResponder,
+) {
+    let number = request
+        .uri()
+        .path()
+        .trim_start_matches('/')
+        .parse::<usize>()
+        .ok();
+    let png = number.and_then(|n| {
+        let session = app.state::<State>().session.lock().unwrap().clone()?;
+        session.display(n).map(|d| d.png.clone())
+    });
+    let response = match png {
+        Some(png) => tauri::http::Response::builder()
+            .header("Content-Type", "image/png")
+            .header("Cache-Control", "no-store")
+            .header("Access-Control-Allow-Origin", "*")
+            .body(png),
+        None => tauri::http::Response::builder()
+            .status(404)
+            .body(Vec::new()),
+    };
+    if let Ok(r) = response {
+        responder.respond(r);
+    }
+}
+
+#[derive(Serialize)]
+struct Point {
+    x: f64,
+    y: f64,
+}
+
+#[derive(Serialize)]
+struct OverlayInfo {
+    number: usize,
+    shot: String,
+    /// The display's size in points.
+    w: f64,
+    h: f64,
+    /// The pointer, relative to this display, when it is on it.
+    cursor: Option<Point>,
+}
+
+fn overlay_number(window: &tauri::WebviewWindow) -> Option<usize> {
+    window.label().strip_prefix("overlay-")?.parse().ok()
+}
+
+fn current_session(app: &AppHandle) -> Option<Arc<Session>> {
+    app.state::<State>().session.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn overlay_info(app: AppHandle, window: tauri::WebviewWindow) -> Result<OverlayInfo, String> {
+    let number = overlay_number(&window).ok_or("not a capture window")?;
+    let session = current_session(&app).ok_or("no capture in progress")?;
+    let d = session.display(number).ok_or("unknown display")?;
+    let cursor = mac::cursor()
+        .filter(|&(x, y)| d.rect.contains(x, y))
+        .map(|(x, y)| Point {
+            x: x - d.rect.x,
+            y: y - d.rect.y,
+        });
+    Ok(OverlayInfo {
+        number,
+        shot: format!("potret://shot/{number}"),
+        w: d.rect.w,
+        h: d.rect.h,
+        cursor,
+    })
+}
+
+/// The frontmost window under a point of display `display`, clipped to that display and in
+/// display-relative points.
+#[tauri::command]
+fn window_at(app: AppHandle, display: usize, x: f64, y: f64) -> Option<Rect> {
+    let session = current_session(&app)?;
+    let d = session.display(display)?;
+    let w = geometry::hit_test(&session.windows, d.rect.x + x, d.rect.y + y)?;
+    let x0 = w.rect.x.max(d.rect.x);
+    let y0 = w.rect.y.max(d.rect.y);
+    let x1 = (w.rect.x + w.rect.w).min(d.rect.x + d.rect.w);
+    let y1 = (w.rect.y + w.rect.h).min(d.rect.y + d.rect.h);
+    Some(Rect::new(x0 - d.rect.x, y0 - d.rect.y, x1 - x0, y1 - y0))
+}
+
+#[tauri::command]
+fn focus_display(window: tauri::WebviewWindow) {
+    let _ = window.set_focus();
+}
+
+#[tauri::command]
+fn cancel(app: AppHandle) {
+    end_session(&app);
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Action {
+    Upload,
+    Copy,
+    Markdown,
+}
+
+/// The user chose an action for `rect` (points, relative to `display`).
+#[tauri::command]
+fn act(app: AppHandle, display: usize, rect: Rect, action: Action) {
+    let Some(session) = end_session(&app) else {
+        return;
+    };
+    // `end_session` freed the next capture; hold it again until this action is done.
+    app.state::<State>().busy.store(true, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        finish(&app, &session, display, rect, action);
+        app.state::<State>().busy.store(false, Ordering::SeqCst);
+    });
+}
+
+fn finish(app: &AppHandle, session: &Session, display: usize, rect: Rect, action: Action) {
+    let Some(d) = session.display(display) else {
+        return;
+    };
+    let image = match geometry::crop_png(&d.png, rect, d.scale) {
+        Ok(i) => i,
+        Err(e) => return notify(app, "Capture failed", &e.to_string()),
+    };
+    match action {
+        Action::Copy => {
+            let rgba = tauri::image::Image::new_owned(image.rgba, image.width, image.height);
+            match app.clipboard().write_image(&rgba) {
+                Ok(()) => notify(app, "Image copied", "Nothing was uploaded."),
+                Err(e) => notify(app, "Copy failed", &e.to_string()),
+            }
+        }
+        Action::Upload | Action::Markdown => {
+            let png = match image.to_png() {
+                Ok(p) => p,
+                Err(e) => return notify(app, "Capture failed", &e.to_string()),
+            };
+            let (human, file) = stamp();
+            let shot = std::env::temp_dir().join(format!("potret-{file}.png"));
+            if let Err(e) = std::fs::write(&shot, png) {
+                return notify(app, "Capture failed", &e.kind().to_string());
+            }
+            upload(
+                app,
+                shot,
+                &format!("Screenshot {human}"),
+                matches!(action, Action::Markdown),
+            );
+        }
+    }
 }
 
 fn open_settings(app: &AppHandle) {
@@ -273,28 +700,57 @@ fn main() {
                 .expect("valid shortcut")
                 .with_handler(|app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        capture_and_upload(app);
+                        start_overlay(app);
                     }
                 })
                 .build(),
         )
+        .register_asynchronous_uri_scheme_protocol("potret", |ctx, request, responder| {
+            serve_shot(ctx.app_handle(), request, responder);
+        })
         .manage(State::default())
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
-            test_connection
+            test_connection,
+            overlay_info,
+            window_at,
+            focus_display,
+            cancel,
+            act
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let capture = MenuItem::with_id(app, "capture", "Capture area", true, Some(SHORTCUT))?;
+            let native = MenuItem::with_id(
+                app,
+                "capture-native",
+                "Capture with macOS tool",
+                true,
+                None::<&str>,
+            )?;
             let retry_item =
                 MenuItem::with_id(app, "retry", "Retry last upload", false, None::<&str>)?;
+            let recent_menu = Submenu::with_id(app, "recent", "Recent", true)?;
+            *app.state::<State>().recent_menu.lock().unwrap() = Some(recent_menu.clone());
+            refresh_recent(app.handle());
             let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit potret", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&capture, &retry_item, &sep, &settings, &quit])?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &capture,
+                    &native,
+                    &retry_item,
+                    &recent_menu,
+                    &sep,
+                    &settings,
+                    &quit,
+                ],
+            )?;
             *app.state::<State>().retry_item.lock().unwrap() = Some(retry_item);
 
             // A shot left over from an earlier failed upload can be retried.
@@ -315,8 +771,10 @@ fn main() {
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    "capture" => capture_and_upload(app),
+                    "capture" => start_overlay(app),
+                    "capture-native" => capture_native(app),
                     "retry" => retry(app),
+                    id if id.starts_with("recent:") => copy_recent(app, &id["recent:".len()..]),
                     "settings" => open_settings(app),
                     "quit" => app.exit(0),
                     _ => {}
