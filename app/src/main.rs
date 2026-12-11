@@ -2,7 +2,9 @@
 // user drags an area or clicks a window, adjusts it, and uploads it to gambar (link or Markdown on
 // the clipboard) or copies the image only. "Capture with macOS tool" is the old `screencapture -i`
 // path. If an upload fails the shot is kept in ~/Pictures/potret and "Retry last upload" sends it
-// again. "Recent" lists the last five uploads.
+// again. "Recent" lists the last five uploads. After selecting an area the page lets the user
+// annotate it; the page flattens the marks into a PNG and `act_png` sends that. "Capture in 3 s"
+// counts down in the tray title and then freezes the screens as usual.
 
 mod mac;
 
@@ -13,15 +15,21 @@ use std::sync::{Arc, Mutex};
 
 use potret_core::geometry::{self, Rect, Window};
 use potret_core::recent::{Entry, Recent};
+use potret_core::style::Style;
 use potret_core::{Client, Error as UploadError, DEFAULT_SERVER};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{IconMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder,
+};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_global_shortcut::ShortcutState;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 
+/// Registered globally only while the capture screen is open, so Esc cancels even when macOS has
+/// not made an overlay the key window.
+const ESCAPE: &str = "Escape";
 const SHORTCUT: &str = "CommandOrControl+Shift+2";
 const KEYCHAIN_SERVICE: &str = "potret";
 const KEYCHAIN_ACCOUNT: &str = "gambar-token";
@@ -36,6 +44,10 @@ struct State {
     recent_menu: Mutex<Option<Submenu<tauri::Wry>>>,
     /// The frozen screens while the capture overlay is open.
     session: Mutex<Option<Arc<Session>>>,
+    /// Set while the "Capture in 3 s" countdown runs.
+    counting: AtomicBool,
+    /// Set by an overlay page that handled a global Esc itself (leaving text editing, deselecting).
+    escape_handled: AtomicBool,
 }
 
 /// One frozen display.
@@ -65,6 +77,27 @@ impl Session {
 #[derive(Serialize, Deserialize, Default)]
 struct Settings {
     server: Option<String>,
+    /// Kept as raw JSON and validated by `Style::from_value` whenever it is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    style: Option<serde_json::Value>,
+}
+
+fn read_settings(app: &AppHandle) -> Settings {
+    settings_path(app)
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice::<Settings>(&b).ok())
+        .unwrap_or_default()
+}
+
+fn write_settings(app: &AppHandle, s: &Settings) -> Result<(), String> {
+    let path = settings_path(app).ok_or("no settings folder")?;
+    std::fs::create_dir_all(path.parent().ok_or("no settings folder")?)
+        .map_err(|e| e.to_string())?;
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
 }
 
 fn settings_path(app: &AppHandle) -> Option<PathBuf> {
@@ -75,10 +108,8 @@ fn settings_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn server(app: &AppHandle) -> String {
-    settings_path(app)
-        .and_then(|p| std::fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice::<Settings>(&b).ok())
-        .and_then(|s| s.server)
+    read_settings(app)
+        .server
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_SERVER.to_string())
 }
@@ -388,6 +419,8 @@ fn freeze() -> Result<Session, String> {
 
 /// Close the overlays, drop the frozen screens and allow the next capture.
 fn end_session(app: &AppHandle) -> Option<Arc<Session>> {
+    // Fails harmlessly when Esc is not registered (a second call, or no session).
+    let _ = app.global_shortcut().unregister(ESCAPE);
     let session = app.state::<State>().session.lock().unwrap().take();
     for (label, w) in app.webview_windows() {
         if label.starts_with("overlay-") {
@@ -421,6 +454,26 @@ fn start_overlay(app: &AppHandle) {
     });
 }
 
+/// Global Esc while the capture screen is open: ask the overlay pages first (one may be editing
+/// text or have a mark selected), and cancel when none answers within 150 ms.
+fn escape_pressed(app: &AppHandle) {
+    if app.state::<State>().session.lock().unwrap().is_none() {
+        return;
+    }
+    let app = app.clone();
+    // Not on the shortcut plugin's own thread: cancelling unregisters the shortcut.
+    std::thread::spawn(move || {
+        app.state::<State>()
+            .escape_handled
+            .store(false, Ordering::SeqCst);
+        let _ = app.emit("potret-escape", ());
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        if !app.state::<State>().escape_handled.load(Ordering::SeqCst) {
+            end_session(&app);
+        }
+    });
+}
+
 /// One borderless window per frozen display, covering it exactly. Main thread only.
 fn open_overlays(app: &AppHandle) -> tauri::Result<()> {
     let session = app.state::<State>().session.lock().unwrap().clone();
@@ -428,10 +481,12 @@ fn open_overlays(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     };
     let cursor = mac::cursor();
-    let mut focus = None;
+    let mut windows = Vec::new();
+    let mut key = None;
     for d in &session.displays {
         let r = d.rect;
         let label = format!("overlay-{}", d.number);
+        // Hidden until it has its Space behaviour and level, so a full-screen app's Space is not left.
         let w = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("overlay.html".into()))
             .title("potret capture")
             .decorations(false)
@@ -439,22 +494,38 @@ fn open_overlays(app: &AppHandle) -> tauri::Result<()> {
             .shadow(false)
             .skip_taskbar(true)
             .always_on_top(true)
-            .visible_on_all_workspaces(true)
+            .visible(false)
             .position(r.x, r.y)
             .inner_size(r.w, r.h)
             .focused(false)
             .build()?;
-        // Pin the frame again now that the window knows its screen, then lift it above the menu bar.
+        // Pin the frame again now that the window knows its screen.
         let _ = w.set_position(LogicalPosition::new(r.x, r.y));
         let _ = w.set_size(LogicalSize::new(r.w, r.h));
-        mac::raise_above_menu_bar(&w);
-        if cursor.is_some_and(|(x, y)| r.contains(x, y)) || focus.is_none() {
-            focus = Some(w);
+        mac::prepare_overlay(&w);
+        if cursor.is_some_and(|(x, y)| r.contains(x, y)) || key.is_none() {
+            key = Some(windows.len());
         }
+        windows.push(w);
     }
-    if let Some(w) = focus {
-        let _ = w.show();
-        let _ = w.set_focus();
+    for w in &windows {
+        mac::order_front(w);
+    }
+    if let Some(w) = key.and_then(|i| windows.get(i)) {
+        mac::make_key(w);
+    }
+    let handle = app.clone();
+    if app
+        .global_shortcut()
+        .on_shortcut(ESCAPE, move |_, _, event| {
+            if event.state == ShortcutState::Pressed {
+                escape_pressed(&handle);
+            }
+        })
+        .is_err()
+    {
+        // Without the global key, Esc still works once the overlay has focus.
+        notify(app, "potret", "Esc may need a click first.");
     }
     Ok(())
 }
@@ -554,6 +625,14 @@ fn focus_display(window: tauri::WebviewWindow) {
     let _ = window.set_focus();
 }
 
+/// An overlay page handled a global Esc itself; do not cancel the capture.
+#[tauri::command]
+fn escape_handled(app: AppHandle) {
+    app.state::<State>()
+        .escape_handled
+        .store(true, Ordering::SeqCst);
+}
+
 #[tauri::command]
 fn cancel(app: AppHandle) {
     end_session(&app);
@@ -585,12 +664,29 @@ fn finish(app: &AppHandle, session: &Session, display: usize, rect: Rect, action
     let Some(d) = session.display(display) else {
         return;
     };
-    let image = match geometry::crop_png(&d.png, rect, d.scale) {
-        Ok(i) => i,
-        Err(e) => return notify(app, "Capture failed", &e.to_string()),
-    };
+    match geometry::crop_png(&d.png, rect, d.scale) {
+        Ok(image) => deliver(app, action, Picture::Pixels(image)),
+        Err(e) => notify(app, "Capture failed", &e.to_string()),
+    }
+}
+
+/// The finished image, either as pixels (the Rust crop) or as PNG bytes (flattened by the page).
+enum Picture {
+    Pixels(geometry::Image),
+    Png(Vec<u8>),
+}
+
+/// Copy or upload a finished image. Shared by the plain crop and the annotated image.
+fn deliver(app: &AppHandle, action: Action, picture: Picture) {
     match action {
         Action::Copy => {
+            let image = match picture {
+                Picture::Pixels(i) => i,
+                Picture::Png(p) => match geometry::decode_png(&p) {
+                    Ok(i) => i,
+                    Err(e) => return notify(app, "Capture failed", &e.to_string()),
+                },
+            };
             let rgba = tauri::image::Image::new_owned(image.rgba, image.width, image.height);
             match app.clipboard().write_image(&rgba) {
                 Ok(()) => notify(app, "Image copied", "Nothing was uploaded."),
@@ -598,9 +694,12 @@ fn finish(app: &AppHandle, session: &Session, display: usize, rect: Rect, action
             }
         }
         Action::Upload | Action::Markdown => {
-            let png = match image.to_png() {
-                Ok(p) => p,
-                Err(e) => return notify(app, "Capture failed", &e.to_string()),
+            let png = match picture {
+                Picture::Png(p) => p,
+                Picture::Pixels(i) => match i.to_png() {
+                    Ok(p) => p,
+                    Err(e) => return notify(app, "Capture failed", &e.to_string()),
+                },
             };
             let (human, file) = stamp();
             let shot = std::env::temp_dir().join(format!("potret-{file}.png"));
@@ -615,6 +714,43 @@ fn finish(app: &AppHandle, session: &Session, display: usize, rect: Rect, action
             );
         }
     }
+}
+
+/// The user chose an action for an annotated image the page flattened itself. The request body is
+/// the raw PNG; the `display` and `action` headers say where it came from and what to do.
+#[tauri::command]
+fn act_png(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
+    let action = match header("action").as_deref() {
+        Some("upload") => Action::Upload,
+        Some("copy") => Action::Copy,
+        Some("markdown") => Action::Markdown,
+        _ => return Err("unknown action".into()),
+    };
+    let display: usize = header("display")
+        .and_then(|d| d.parse().ok())
+        .ok_or("unknown display")?;
+    let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+        return Err("expected PNG bytes".into());
+    };
+    let png = png.clone();
+    let session = end_session(&app).ok_or("no capture in progress")?;
+    if session.display(display).is_none() {
+        return Err("unknown display".into());
+    }
+    drop(session);
+    app.state::<State>().busy.store(true, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        deliver(&app, action, Picture::Png(png));
+        app.state::<State>().busy.store(false, Ordering::SeqCst);
+    });
+    Ok(())
 }
 
 fn open_settings(app: &AppHandle) {
@@ -655,17 +791,9 @@ fn get_settings(app: AppHandle) -> SettingsView {
 /// Save the server and, when given, the token (into the Keychain only).
 #[tauri::command]
 fn save_settings(app: AppHandle, server: String, token: Option<String>) -> Result<(), String> {
-    let path = settings_path(&app).ok_or("no settings folder")?;
-    std::fs::create_dir_all(path.parent().ok_or("no settings folder")?)
-        .map_err(|e| e.to_string())?;
-    let s = Settings {
-        server: Some(server.trim().trim_end_matches('/').to_string()),
-    };
-    std::fs::write(
-        &path,
-        serde_json::to_vec_pretty(&s).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    let mut s = read_settings(&app);
+    s.server = Some(server.trim().trim_end_matches('/').to_string());
+    write_settings(&app, &s)?;
     if let Some(t) = token
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
@@ -673,6 +801,46 @@ fn save_settings(app: AppHandle, server: String, token: Option<String>) -> Resul
         keychain()?.set_password(&t).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// The annotation style last used (validated; red, 4 pt, outlined when nothing valid is saved).
+#[tauri::command]
+fn get_style(app: AppHandle) -> Style {
+    Style::from_value(read_settings(&app).style.as_ref())
+}
+
+#[tauri::command]
+fn save_style(app: AppHandle, colour: String, size: u32, filled: bool) -> Result<(), String> {
+    let mut s = read_settings(&app);
+    let style = Style::checked(&colour, size, filled);
+    s.style = Some(serde_json::to_value(style).map_err(|e| e.to_string())?);
+    write_settings(&app, &s)
+}
+
+/// Count 3, 2, 1 in the tray title, then freeze the screens as ⌘⇧2 does.
+fn capture_in_3s(app: &AppHandle) {
+    if app.state::<State>().counting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for n in ["3", "2", "1"] {
+            set_tray_title(&app, Some(n));
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        set_tray_title(&app, None);
+        app.state::<State>().counting.store(false, Ordering::SeqCst);
+        start_overlay(&app);
+    });
+}
+
+fn set_tray_title(app: &AppHandle, title: Option<&'static str>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray) = handle.tray_by_id("potret") {
+            let _ = tray.set_title(title);
+        }
+    });
 }
 
 /// Check the server and token; uses the typed token if given, otherwise the saved one.
@@ -717,13 +885,19 @@ fn main() {
             window_at,
             focus_display,
             cancel,
-            act
+            escape_handled,
+            act,
+            act_png,
+            get_style,
+            save_style
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let capture = MenuItem::with_id(app, "capture", "Capture area", true, Some(SHORTCUT))?;
+            let delayed =
+                MenuItem::with_id(app, "capture-3s", "Capture in 3 s", true, None::<&str>)?;
             let native = MenuItem::with_id(
                 app,
                 "capture-native",
@@ -743,6 +917,7 @@ fn main() {
                 app,
                 &[
                     &capture,
+                    &delayed,
                     &native,
                     &retry_item,
                     &recent_menu,
@@ -772,6 +947,7 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "capture" => start_overlay(app),
+                    "capture-3s" => capture_in_3s(app),
                     "capture-native" => capture_native(app),
                     "retry" => retry(app),
                     id if id.starts_with("recent:") => copy_recent(app, &id["recent:".len()..]),

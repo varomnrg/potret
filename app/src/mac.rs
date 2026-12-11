@@ -12,7 +12,10 @@ use core_graphics::window::{
     kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowNumber,
     kCGWindowOwnerPID,
 };
-use objc2_app_kit::{NSScreenSaverWindowLevel, NSWindow};
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSRunningApplication, NSScreenSaverWindowLevel, NSWindow,
+    NSWindowCollectionBehavior,
+};
 use potret_core::geometry::{Rect, Window};
 
 /// One active display, in global points (origin top-left of the main display).
@@ -99,10 +102,39 @@ pub fn cursor() -> Option<(f64, f64)> {
     Some((p.x, p.y))
 }
 
-/// Lift a window above the menu bar and everything else.
-pub fn raise_above_menu_bar(window: &tauri::WebviewWindow) {
+/// Make a window able to appear over a full-screen app's Space, above the menu bar. Call it
+/// before the window is first shown, on the main thread. `CanJoinAllSpaces` alone (what Tauri's
+/// `visible_on_all_workspaces` sets) does not join a full-screen app's Space; `FullScreenAuxiliary`
+/// does.
+pub fn prepare_overlay(window: &tauri::WebviewWindow) {
     if let Ok(ptr) = window.ns_window() {
         // SAFETY: Tauri gives the window's NSWindow; this runs on the main thread.
-        unsafe { (*(ptr as *mut NSWindow)).setLevel(NSScreenSaverWindowLevel) };
+        let w = unsafe { &*(ptr as *mut NSWindow) };
+        w.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        w.setLevel(NSScreenSaverWindowLevel);
+    }
+}
+
+/// Show a window without activating or switching Space for it.
+pub fn order_front(window: &tauri::WebviewWindow) {
+    if let Ok(ptr) = window.ns_window() {
+        // SAFETY: as above.
+        unsafe { (*(ptr as *mut NSWindow)).orderFrontRegardless() };
+    }
+}
+
+/// Make this window the key window of the active app, so keys reach it without a click.
+pub fn make_key(window: &tauri::WebviewWindow) {
+    #[allow(deprecated)]
+    NSRunningApplication::currentApplication()
+        .activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
+    if let Ok(ptr) = window.ns_window() {
+        // SAFETY: as above.
+        unsafe { (*(ptr as *mut NSWindow)).makeKeyAndOrderFront(None) };
     }
 }
